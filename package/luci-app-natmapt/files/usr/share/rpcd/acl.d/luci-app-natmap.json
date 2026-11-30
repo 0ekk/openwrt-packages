@@ -1,0 +1,26 @@
+{
+	"luci-app-natmap": {
+		"description": "Grant access to LuCI app natmap",
+		"read": {
+			"file": {
+				"/etc/natmap/client": [ "list" ],
+				"/etc/natmap/notify": [ "list" ],
+				"/etc/natmap/ddns": [ "list" ],
+				"/etc/init.d/natmap restart": [ "exec" ],
+				"/etc/init.d/natmap restart *": [ "exec" ],
+				"/var/run/natmap/*": [ "read" ],
+				"/tmp/run/natmap/*": [ "read" ],
+				"/tmp/natmap-natBehavior": [ "read" ],
+				"/usr/libexec/natmap/natcheck.sh": [ "exec" ]
+			},
+			"ubus": {
+				"service": [ "list" ],
+				"luci.natmap": [ "*" ]
+			},
+			"uci": [ "natmap", "natmap_bot" ]
+		},
+		"write": {
+			"uci": [ "natmap", "natmap_bot" ]
+		}
+	}
+}

@@ -1,0 +1,46 @@
+#!/bin/sh
+# Copyright (C) 2023-2026 muink https://github.com/muink
+
+CONF=/etc/config/natmap
+
+. /lib/functions.sh
+. /lib/functions/network.sh
+
+# interface (the first upstream versions) --> bind_ifname
+migrate_interface() {
+	local iface dev
+	config_get iface "$1" interface
+	[ -n "$iface" ] || return 0
+	network_get_device dev "$iface" || network_get_physdev dev "$iface"
+	[ -n "$dev" ] || return 0
+	uci set "natmap.$1.bind_ifname=$dev"
+	uci delete "natmap.$1.interface"
+}
+
+# The ID of an anonymous section changes when a section before it is deleted, and with it the name of
+# a running instance: give every item a fixed name.
+name_section() {
+	case "$1" in
+	cfg[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]) ;;
+	*) return 0;;
+	esac
+	while uci -q get "natmap.item$n" >/dev/null; do n=$((n + 1)); done
+	uci rename "natmap.$1=item$n"
+}
+
+# uci options migration
+if ! grep -q '^config global' "$CONF"; then
+	sed -i '1i\config global' "$CONF"
+	## notify_script --> custom_script
+	sed -i 's|\boption notify_script|option custom_script|g' "$CONF"
+	config_load natmap
+	config_foreach migrate_interface natmap
+else
+	## def_interval --> def_tcp_interval/def_udp_interval
+	sed -Ei 's|def_interval (.*)|def_tcp_interval \1\n\toption def_udp_interval \1|' "$CONF"
+fi
+n=1
+config_load natmap
+config_foreach name_section natmap
+uci commit natmap
+exit 0

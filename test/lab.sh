@@ -3,8 +3,9 @@
 # IPv6 is NAT66 (fw4 masq6): ULA LAN fd00:1::/48, WAN 2001:db8:a::10, "internet" 2001:db8:b::/64.
 # No bridges (host br_netfilter/forward rules stay out of the way): the VM's LAN tap is
 # moved into netns fcl-lan as the LAN client, its WAN tap into netns fcl-wan as the ISP.
-# Usage (root): test/lab.sh up | check | down. `check` installs out/*.apk and sources every
-# test/<package>/check.sh. MIRROR changes the download host. Needs qemu-system-x86_64, pppoe-server.
+# Usage (root): test/lab.sh up | check [package] | down. `check` installs out/*.apk and sources
+# test/<package>/check.sh, by default all of them. MIRROR changes the download host. Needs
+# qemu-system-x86_64, pppoe-server, jq.
 set -eu
 
 REL=25.12.5
@@ -105,7 +106,6 @@ up() {
 		[ $i -lt 60 ] || { echo "VM or PPPoE did not come up" >&2; exit 1; }
 		sleep 2
 	done
-	ip -n fcl-wan route add 2001:db8:a::/64 dev "$(ip -n fcl-wan -o link | awk -F': ' '$2 ~ /^ppp/ { print $2; exit }')"
 	# nlbwmon makes ctnetlink load at boot, as on a router that does traffic accounting.
 	vm 'apk update >/dev/null && apk add nlbwmon conntrack >/dev/null && /etc/init.d/nlbwmon enable && /etc/init.d/nlbwmon start'
 	echo "lab up; shell: ssh -i $D/key -p 2222 root@127.0.0.1"
@@ -123,8 +123,10 @@ fail() {
 check() {
 	(cd "$TOP/out" && tar -cf - ./*.apk) | vm 'rm -rf /tmp/pkgs && mkdir /tmp/pkgs && tar -xf - -C /tmp/pkgs &&
 		apk add --allow-untrusted /tmp/pkgs/*.apk >/dev/null'
-	for t in "$TOP"/test/*/check.sh; do
+	for t in "$TOP"/test/${1:-*}/check.sh; do
 		echo "== ${t#"$TOP"/}"
+		# The ISP's route to the VM goes away with every PPPoE session.
+		ip -n fcl-wan route replace 2001:db8:a::/64 dev "$(ip -n fcl-wan -o link | awk -F': ' '$2 ~ /^ppp/ { print $2; exit }')"
 		. "$t"
 	done
 }
@@ -141,6 +143,6 @@ down() {
 }
 
 case "${1:-}" in
-up|check|down) "$1" ;;
-*) echo "usage: $0 up|check|down" >&2; exit 1 ;;
+up|check|down) "$@" ;;
+*) echo "usage: $0 up|check [package]|down" >&2; exit 1 ;;
 esac

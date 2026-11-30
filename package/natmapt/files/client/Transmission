@@ -1,0 +1,23 @@
+#!/bin/sh
+# Copyright (C) 2023-2026 muink https://github.com/muink
+#
+# Client listen port refresh script
+
+. /usr/lib/natmap/common.sh
+
+start() {
+	local url="http://$host:$web_port/transmission/rpc" # only supports http
+	# The first request is refused with 409 and the session ID.
+	local sid="$($CURL -s --connect-timeout 5 --max-time 30 -u "$username:$password" --url "$url" \
+		| sed 's|.*<code>||g;s|</code>.*||g')"
+	$CURL $CURL_OPTS -o /dev/null -X POST \
+		-H "$sid" -u "$username:$password" \
+		-d '{"method":"session-set","arguments":{"peer-port":"'"${port}"'"}}' \
+		--url "$url"
+}
+
+
+# All external parameters required
+ALL_PARAMS="host port scheme web_port username password"
+eval "$(JSON_EXPORT "$1")"; shift
+start "$@"

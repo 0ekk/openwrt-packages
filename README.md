@@ -7,6 +7,7 @@ index with the install commands for every feed).
 | Packages | What |
 |---|---|
 | `luci-app-fullcone`, `fullcone`, `kmod-ipt-fullconenat`, `iptables-mod-fullconenat` | UDP (optionally TCP and NAT66 IPv6) full cone NAT (NAT1) for firewall4: [docs/fullcone.md](docs/fullcone.md) |
+| `luci-app-natmapt`, `natmapt`, `natmapt-telegram-bot`, `natmapt-*-script-*` | Public TCP/UDP ports behind a full cone NAT (NATMap), a fork that starts reliably at boot and has a Telegram bot: [docs/natmapt.md](docs/natmapt.md) |
 | `luci-app-openclash` | [OpenClash](https://github.com/vernesong/OpenClash) release file, published unchanged |
 
 Builds exist for each file in [sdk/](sdk/) (now: 25.12.5 and 25.12.6, x86/64). Kernel modules

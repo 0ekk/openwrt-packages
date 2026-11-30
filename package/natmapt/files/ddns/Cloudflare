@@ -1,0 +1,114 @@
+#!/bin/sh
+# Copyright (C) 2023-2026 muink https://github.com/muink
+#
+# DDNS script
+#
+# depends jsonfilter
+
+. /usr/lib/natmap/common.sh
+
+API="https://${CF_API:-api.cloudflare.com/client/v4}"
+[ -z "$CF_API_PLAIN" ] || API="http://$CF_API"
+
+cf() {
+	$CURL $CURL_OPTS -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' "$@"
+}
+
+# record_id <type> <name> [jsonfilter condition]: ID of the first matching record, empty if there is
+# none. Filtering by name on the server keeps zones with several pages of records working.
+record_id() {
+	local records
+	records="$(cf -G --data-urlencode "type=$1" --data-urlencode "name=$2" \
+		--url "$API/zones/$ZONE_ID/dns_records")" || return 1
+	[ "$(jsonfilter -s "$records" -qe '@.success')" = true ] || return 1
+	if [ -n "$3" ]; then
+		jsonfilter -s "$records" -q -l 1 -e "@.result[$3].id"
+	else
+		jsonfilter -s "$records" -qe '@.result[0].id'
+	fi
+	return 0
+}
+
+# save <record ID>: create or update the record being built
+save() {
+	json_add_int ttl 1
+	json_add_boolean proxied 0
+	cf -o /dev/null -X "$([ -n "$1" ] && echo PUT || echo POST)" \
+		--url "$API/zones/$ZONE_ID/dns_records${1:+/$1}" -d "$(json_dump)"
+}
+
+# txt_id: the TXT record this script manages, marked by its content
+txt_id() {
+	local records i=0 content
+	records="$(cf -G --data-urlencode "type=TXT" --data-urlencode "name=$txt" \
+		--url "$API/zones/$ZONE_ID/dns_records")" || return 1
+	while content="$(jsonfilter -s "$records" -qe "@.result[$i].content")" && [ -n "$content" ]; do
+		case "$content" in '"natmaptmgmt='*) jsonfilter -s "$records" -qe "@.result[$i].id"; return 0;; esac
+		i=$((i + 1))
+	done
+	return 0
+}
+
+start() {
+	local id rc=0
+
+	[ -n "$host" ] && {
+		id="$(record_id "$hostype" "$host")" && {
+			json_init
+			json_add_string type "$hostype"
+			json_add_string name "$host"
+			json_add_string content "$ip"
+			save "$id"
+		} || rc=1
+	}
+
+	[ -n "$txt" ] && {
+		id="$(txt_id)" && {
+			json_init
+			json_add_string type TXT
+			json_add_string name "$txt"
+			json_add_string content "$(echo "$txt_content" | sed -E 's|^"?(natmaptmgmt=\S*\s*)?|"natmaptmgmt=; |; s|"?$|"|')"
+			save "$id"
+		} || rc=1
+	}
+
+	[ -n "$srv" ] && {
+		id="$(record_id SRV "_$srv_serv._$srv_proto.$srv" "@.data.priority=$srv_priority && @.data.weight=$srv_weight")" && {
+			json_init
+			json_add_string type SRV
+			json_add_string name "_$srv_serv._$srv_proto.$srv"
+			json_add_object data
+				json_add_int priority "$srv_priority"
+				json_add_int weight "$srv_weight"
+				json_add_int port "$port"
+				json_add_string target "$srv_target"
+			json_close_object
+			save "$id"
+		} || rc=1
+	}
+
+	[ -n "$https" ] && {
+		id="$(record_id HTTPS "$https" "@.data.priority=$https_priority")" && {
+			json_init
+			json_add_string type HTTPS
+			json_add_string name "$https"
+			json_add_object data
+				json_add_int priority "$https_priority"
+				json_add_string target "$https_target"
+				json_add_string value "$https_svcparams"
+			json_close_object
+			save "$id"
+		} || rc=1
+	}
+
+	return $rc
+}
+
+
+# All external parameters required
+ALL_PARAMS="hostype host txt txt_content srv srv_serv srv_proto srv_target srv_priority srv_weight ip port https https_target https_svcparams https_priority tokens"
+eval "$(JSON_EXPORT "$1")"; shift
+# All external tokens required
+INIT_GLOBAL_VAR TOKEN ZONE_ID
+eval "$tokens"
+start "$@"

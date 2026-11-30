@@ -1,0 +1,38 @@
+#!/bin/sh
+# Copyright (C) 2023-2026 muink https://github.com/muink
+#
+# Client listen port refresh script
+
+. /usr/lib/natmap/common.sh
+
+# rpc <cookie> <method> <params JSON> [curl options]
+rpc() {
+	local cookie="$1" data="{\"method\": \"$2\", \"params\": $3, \"id\": 1}"
+	shift 3
+	$CURL $CURL_OPTS --compressed -H "Content-Type: application/json" -b "$cookie" "$@" \
+		-d "$data" --url "$scheme://$host:$web_port/json"
+}
+
+start() {
+	local cookie connected rc=1
+	json_init
+	json_add_array p
+	json_add_string "" "$password"
+	json_close_array
+	local params="$(json_dump | jsonfilter -e '@.p')"
+	cookie="$(rpc '' auth.login "$params" -i | grep -i set-cookie | sed -En 's|^.*(_session_id=\S+);.*|\1|p')"
+	connected="$(rpc "$cookie" web.connected '[]' | jsonfilter -qe '@.result')"
+	if [ "$connected" = "true" ]; then
+		rpc "$cookie" core.set_config '[{"random_port": false}]' &&
+			rpc "$cookie" core.set_config "[{\"listen_ports\": [\"$port\",\"$port\"]}]"
+		rc=$?
+	fi
+	rpc "$cookie" auth.delete_session '[]'
+	return $rc
+}
+
+
+# All external parameters required
+ALL_PARAMS="host port scheme web_port username password"
+eval "$(JSON_EXPORT "$1")"; shift
+start "$@"

@@ -1,0 +1,29 @@
+#!/bin/sh
+# Copyright (C) 2023-2026 muink https://github.com/muink
+#
+# Port update notify script
+
+. /usr/lib/natmap/common.sh
+
+# send [parse mode]
+send() {
+	json_init
+	json_add_string chat_id "$CHAT_ID"
+	json_add_string text "$text"
+	[ -n "$1" ] && json_add_string parse_mode "$1"
+	POST_JSON "https://${custom_domain:-api.telegram.org}/bot${TOKEN}/sendMessage" ${CUESTOM_PROXY:+-x "$CUESTOM_PROXY"}
+}
+
+start() {
+	# A text that is not valid HTML (e.g. a "<" in a comment) is sent as plain text.
+	send HTML || send
+}
+
+
+# All external parameters required
+ALL_PARAMS="custom_domain text tokens"
+eval "$(JSON_EXPORT "$1")"; shift
+# All external tokens required
+INIT_GLOBAL_VAR TOKEN CHAT_ID CUESTOM_PROXY
+eval "$tokens"
+start "$@"
