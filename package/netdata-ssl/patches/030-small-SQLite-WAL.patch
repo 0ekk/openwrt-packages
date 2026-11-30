@@ -1,0 +1,17 @@
+Keep the write-ahead log of the metadata database small
+
+/var/cache/netdata is in RAM on OpenWrt, and the log grows to 4 MB (the default checkpoint at 1000
+pages) while the database itself is 0.2 MB. Checkpoint every 64 pages and truncate the file
+afterwards.
+
+--- a/database/sqlite/sqlite_functions.c
++++ b/database/sqlite/sqlite_functions.c
+@@ -4,7 +4,7 @@
+ 
+ const char *database_config[] = {
+     "PRAGMA auto_vacuum=incremental; PRAGMA synchronous=1 ; PRAGMA journal_mode=WAL; PRAGMA temp_store=MEMORY;",
+-    "PRAGMA journal_size_limit=16777216;",
++    "PRAGMA wal_autocheckpoint=64; PRAGMA journal_size_limit=262144;",
+     "CREATE TABLE IF NOT EXISTS host(host_id blob PRIMARY KEY, hostname text, "
+     "registry_hostname text, update_every int, os text, timezone text, tags text);",
+     "CREATE TABLE IF NOT EXISTS chart(chart_id blob PRIMARY KEY, host_id blob, type text, id text, name text, "

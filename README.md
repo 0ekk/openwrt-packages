@@ -8,6 +8,8 @@ index with the install commands for every feed).
 |---|---|
 | `luci-app-fullcone`, `fullcone`, `kmod-ipt-fullconenat`, `iptables-mod-fullconenat` | UDP (optionally TCP and NAT66 IPv6) full cone NAT (NAT1) for firewall4: [docs/fullcone.md](docs/fullcone.md) |
 | `luci-app-natmapt`, `natmapt`, `natmapt-telegram-bot`, `natmapt-*-script-*` | Public TCP/UDP ports behind a full cone NAT (NATMap), a fork that starts reliably at boot and has a Telegram bot: [docs/natmapt.md](docs/natmapt.md) |
+| `luci-app-netdata`, `netdata-ssl` | Netdata 1.33.1 with HTTPS, with the CVE fixes of the official package and little memory: [docs/netdata.md](docs/netdata.md) |
+| `stuntman-client` | STUN client for the NAT check of `luci-app-natmapt` |
 | `luci-app-openclash` | [OpenClash](https://github.com/vernesong/OpenClash) release file, published unchanged |
 
 Builds exist for each file in [sdk/](sdk/) (now: 25.12.5 and 25.12.6, x86/64). Kernel modules
@@ -43,7 +45,7 @@ repository. Firmware upgrades (attended sysupgrade cannot include feed packages)
 ## Add a package
 
 1. Put an OpenWrt package directory in `package/<name>/`. `package/` is built as a feed, so
-   dependencies from the OpenWrt base feed are pulled in automatically.
+   dependencies from the OpenWrt base and packages feeds are pulled in automatically.
 2. Optional QEMU test: `test/<name>/check.sh`, sourced by `test/lab.sh check`.
 3. Bump `PKG_RELEASE` (or the version) on every change, otherwise `apk upgrade` ignores it.
 4. Push to `main`: the `feed` workflow builds, signs and publishes.

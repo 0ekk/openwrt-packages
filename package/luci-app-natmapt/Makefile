@@ -21,7 +21,7 @@ define Package/luci-app-natmapt
   SUBMENU:=3. Applications
   TITLE:=LuCI page for NATMap
   DEPENDS:=+natmapt
-  # The SDK has no luci and packages feeds, so these are plain runtime dependencies.
+  # Runtime only, not built with the SDK.
   EXTRA_DEPENDS:=luci-base (>=0), coreutils-timeout (>=0)
   PKGARCH:=all
 endef

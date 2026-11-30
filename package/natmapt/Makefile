@@ -34,7 +34,7 @@ define Package/natmapt
   $(call Package/natmapt/Default)
   TITLE:=TCP/UDP port mapping tool for full cone NAT
   DEPENDS:=+jsonfilter
-  # The SDK has no packages feed, so curl is a plain runtime dependency.
+  # Runtime only, not built with the SDK.
   EXTRA_DEPENDS:=curl (>=0)
   PROVIDES:=natmap
 endef

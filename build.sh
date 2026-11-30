@@ -26,14 +26,21 @@ magic=${KERNEL_PIN#*~}
 magic=${magic%-r*}
 grep -q "$magic" "$S/include/kernel.mk" || { echo "SDK kernel does not match $KERNEL_PIN" >&2; exit 1; }
 
-# The base feed (build dependencies such as iptables) at the commit the SDK was released with.
-BASE_REV=$(sed -n 's/^src-git .* base .*\^//p' "$S/feeds.conf.default")
-BASE=$B/dl/openwrt-${BASE_REV:?no base feed commit in feeds.conf.default}
-[ -d "$BASE" ] || curl -fL --retry 3 "https://codeload.github.com/openwrt/openwrt/tar.gz/$BASE_REV" | tar -xz -C "$B/dl"
+# Build dependencies come from the base and packages feeds (e.g. iptables, libuv) at the commits the
+# SDK was released with.
+feed_tree() { # <feed> <repository>
+	rev=$(sed -n "s/^src-git .*$1 http.*\^//p" "$S/feeds.conf.default")
+	dir=$B/dl/$2-${rev:?no $1 feed commit in feeds.conf.default}
+	[ -d "$dir" ] || curl -fL --retry 3 "https://codeload.github.com/openwrt/$2/tar.gz/$rev" | tar -xz -C "$B/dl"
+}
+feed_tree base openwrt
+BASE=$dir
+feed_tree packages packages
+PACKAGES=$dir
 
 cd "$S"
-# package/ is a feed of its own: installing it pulls build dependencies (e.g. iptables) from base.
-printf 'src-link base %s/package\nsrc-link local %s/package\n' "$BASE" "$TOP" > feeds.conf
+# package/ is a feed of its own: installing it pulls build dependencies from the other feeds.
+printf 'src-link base %s/package\nsrc-link packages %s\nsrc-link local %s/package\n' "$BASE" "$PACKAGES" "$TOP" > feeds.conf
 ./scripts/feeds update -a
 ./scripts/feeds install -a -p local
 PKGS=$(./scripts/feeds list -r local | awk '{ print $1 }')
