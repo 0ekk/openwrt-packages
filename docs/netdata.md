@@ -47,7 +47,9 @@ Delete the lines for upstream's behavior. The LuCI "Advanced" page edits this fi
 
 - The nginx user and password of `user_passwd` has no default any more: with authentication on and no
   hash the password file is empty, so nobody can log in. The LuCI page makes a hash with `openssl passwd -apr1`.
-- `allow connections from` in `netdata.conf` limits who can connect.
+- `allow connections from` in `netdata.conf` limits who can connect: localhost, private IPv4, IPv6 link-local
+  (`fe80:*`) and ULA (`fd*`). An edited `netdata.conf` without the IPv6 patterns shows an empty LuCI page
+  when the browser reaches the router's name over IPv6: add them to both `allow` lines.
 - Netdata 1.33.1 is from 2022 and upstream does not maintain it. Do not expose it to the Internet.
 
 ## Build and test

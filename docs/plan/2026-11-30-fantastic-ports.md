@@ -57,4 +57,26 @@ router serves Netdata with a certificate. The user also asked for lower memory u
 - `stuntman-client`: binary 53 KB instead of 90 KB, peak of a run 3.8 MB (mostly the shared `libcrypto`), the same as before.
 - Test faults fixed on the way: `pidof netdata` also finds the init script; `pgrep -f` patterns matched
   the test's own shell; the history is rounded to 1948.
-- Not tested: nginx with the package, the packages on 25.12.6, the live router.
+- Live, 2026-12-01, 25.12.5 router, from the published feed: `apk add` moved the three packages off the
+  tagged feed without another change, both netdata config files stayed byte for byte; after adding the memory
+  settings to the edited `netdata.conf` and a restart the new daemon answers over HTTPS with `alloc`, history
+  1948 and no tc script; the NAT test of `stunclient` succeeds against two servers; natmap kept its process
+  and public port. The feed lines, its key and the `sysupgrade.conf` line are removed; `apk update` and
+  `apk upgrade --simulate` have no error.
+- Live memory (before -> 70 minutes after the start, the one hour history full): daemon RSS 23.8 -> 18.6 MB
+  (RssAnon 16.2 -> 10.4; 8.2 after 2 minutes), spawn server 3.2 -> 3.9 MB (RssAnon 0.6 -> 0.7),
+  `/var/cache/netdata` 16.8 -> 0.6 MB, the 2.4 MB bash for `tc` gone; together 46.2 -> 23.1 MB, half. The lab
+  figures above are of a short run and a smaller machine; "about a quarter" in the commit message is theirs
+  and too low for the router.
+- Publishing: the first deploy attempt failed (`deploy-pages` did not find the artifact uploaded one second
+  earlier); running the failed job again succeeded without a change.
+- IPv6 (r10): the live LuCI page stayed empty over the router's name because `allow connections from` had
+  no IPv6 link-local or ULA patterns (the log: "Permission denied for client 'fe80::...'"), so the iframe to port 19999 was
+  refused. The default list has `fe80:*` and `fd*` now; the source shows that a colon in the list turns off the
+  DNS name matching, so the list is not wider than before for IPv4. The router's own list was edited likewise;
+  the page's API answers over link-local with 200 there.
+- r10 in the lab (2026-12-01, fresh VM, 25.12.5): `test/lab.sh check` 54 of 54, the new one is HTTPS over IPv6
+  link-local and ULA from the LAN.
+- Reboot of the live router, 2026-12-01: netdata and natmap came up by themselves; the natmap item had a new
+  public port and its firewall rules within 4 minutes of uptime.
+- Not tested: nginx with the package, the packages on 25.12.6.

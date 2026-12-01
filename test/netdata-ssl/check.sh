@@ -30,6 +30,12 @@ done
 echo "$info" | jq -e '.version == "v1.33.1"' >/dev/null || fail "version: $info"
 ok "HTTPS with a verified certificate from the LAN"
 
+ll=$(vm "ip -6 addr show br-lan scope link" | sed -nE 's/.*inet6 (fe80:[0-9a-f:]+).*/\1/p' | head -1)
+for a in "[$ll%25fcl-tap0]" "[fd00:1::1]"; do
+	ip netns exec fcl-lan curl -fsSk -m 5 -o /dev/null "https://$a:19999/api/v1/info" || fail "denied over IPv6: $a"
+done
+ok "HTTPS over IPv6 link-local and ULA from the LAN"
+
 i=0
 until nd_charts=$(ip netns exec fcl-lan curl -fsS -m 10 --cacert "$D/netdata.crt" https://192.168.1.1:19999/api/v1/charts) &&
 	echo "$nd_charts" | jq -e '.charts | has("system.cpu")' >/dev/null; do
