@@ -9,6 +9,8 @@ index with the install commands for every feed).
 | `luci-app-fullcone`, `fullcone`, `kmod-ipt-fullconenat`, `iptables-mod-fullconenat` | UDP (optionally TCP and NAT66 IPv6) full cone NAT (NAT1) for firewall4: [docs/fullcone.md](docs/fullcone.md) |
 | `luci-app-natmapt`, `natmapt`, `natmapt-telegram-bot`, `natmapt-*-script-*` | Public TCP/UDP ports behind a full cone NAT (NATMap), a fork that starts reliably at boot and has a Telegram bot: [docs/natmapt.md](docs/natmapt.md) |
 | `luci-app-netdata`, `netdata-ssl` | Netdata 1.33.1 with HTTPS, with the CVE fixes of the official package and little memory: [docs/netdata.md](docs/netdata.md) |
+| `rtp2httpd`, `luci-app-rtp2httpd` | [Stream proxy and LuCI settings](docs/iptv.md) with live reload of local playlists and guides |
+| `luci-app-iptv-channels` | Scheduled M3U, Sichuan export and XMLTV import. This fork needs an independent source. [Read before upgrading](docs/iptv.md#upgrading-and-rolling-back) if you use device login. |
 | `stuntman-client` | STUN client for the NAT check of `luci-app-natmapt` |
 | `luci-app-openclash` | [OpenClash](https://github.com/vernesong/OpenClash) release file, published unchanged |
 
@@ -73,4 +75,4 @@ ROUTER=root@<router> ./install.sh         # install out/*.apk without the feed
 
 The workflow signs `packages.adb` with the `APK_SIGN_KEY` secret (EC P-256 private key, PEM);
 the public half is `keys/openwrt-packages.pem`. To rotate: make a new pair, replace the secret
-and `keys/`, and install the new public key on every router. Design notes: [docs/plan/](docs/plan/).
+and `keys/`, and install the new public key on every router. Design notes: [docs/plans/](docs/plans/) and [earlier plans](docs/plan/).

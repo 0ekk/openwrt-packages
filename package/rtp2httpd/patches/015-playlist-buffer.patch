@@ -1,0 +1,202 @@
+--- a/src/m3u.c
++++ b/src/m3u.c
+@@ -1472,144 +1472,67 @@
+   const char *half_transformed = m3u_cache.transformed_m3u;
+   size_t half_size = m3u_cache.transformed_m3u_used;
+   char *base_url = NULL;
++  if (!half_transformed || !half_size)
++    return NULL;
++
++  base_url = build_proxy_base_url(host_header, x_forwarded_host, x_forwarded_proto);
++  if (!base_url)
++    return NULL;
++
++  epg_cache_t *epg = epg_get_cache();
++  char *token = NULL;
++  if (epg->url && config.r2h_token && *config.r2h_token) {
++    token = http_url_encode(config.r2h_token);
++    if (!token) {
++      free(base_url);
++      return NULL;
++    }
++  }
++
++  const char *suffix = epg->is_gzipped ? "epg.xml.gz" : "epg.xml";
++  const char *query = token ? "?r2h-token=" : "";
++  const char *value = token ? token : "";
++  const size_t base_len = strlen(base_url);
++  const size_t marker_len = sizeof(M3U_BASE_URL_PLACEHOLDER) - 1;
++  size_t count = 0;
++  const char *p = half_transformed;
++  while ((p = strstr(p, M3U_BASE_URL_PLACEHOLDER))) {
++    count++;
++    p += marker_len;
++  }
++  size_t fixed = half_size - count * marker_len;
++  size_t header = epg->url ? 64 + base_len + strlen(value) : sizeof("#EXTM3U\n\n");
+   char *result = NULL;
+-  size_t result_size;
+-  size_t result_used = 0;
+-  const char *src_ptr;
+-  char *dst_ptr;
+-  epg_cache_t *epg;
+-
+-  /* Check if we have content to serve */
+-  if (!half_transformed || half_size == 0) {
+-    return NULL;
+-  }
+-
+-  /* Build base URL based on headers and xff config */
+-  base_url = build_proxy_base_url(host_header, x_forwarded_host, x_forwarded_proto);
+-  if (!base_url) {
+-    logger(LOG_ERROR, "Failed to build base URL for M3U generation");
+-    return NULL;
+-  }
+-
+-  logger(LOG_DEBUG, "Generating M3U with base URL: %s", base_url);
+-
+-  /* Calculate result size: header + EPG line + content with replacements
+-   * Estimate: assume worst case where every placeholder gets replaced */
+-  size_t base_url_len = strlen(base_url);
+-  size_t placeholder_len = strlen(M3U_BASE_URL_PLACEHOLDER);
+-  size_t max_replacements = half_size / placeholder_len + 1;
+-  size_t header_size = 512; /* Space for #EXTM3U and EPG URL */
+-  result_size = header_size + half_size + (max_replacements * base_url_len) + 1;
+-
+-  result = malloc(result_size);
++  if (base_len && count <= (SIZE_MAX - header - fixed - 1) / base_len)
++    result = malloc(header + fixed + count * base_len + 1);
+   if (!result) {
+-    logger(LOG_ERROR, "Failed to allocate result buffer for M3U generation");
++    free(token);
+     free(base_url);
+     return NULL;
+   }
+ 
+-  dst_ptr = result;
+-
+-  /* Add #EXTM3U header */
+-  epg = epg_get_cache();
+-  if (epg && epg->url) {
+-    /* Add header with EPG URL */
+-    int written;
+-    int has_r2h_token = (config.r2h_token && config.r2h_token[0] != '\0');
+-    char *encoded_token = NULL;
+-
+-    /* URL encode r2h-token if configured */
+-    if (has_r2h_token) {
+-      encoded_token = http_url_encode(config.r2h_token);
+-      if (!encoded_token) {
+-        logger(LOG_ERROR, "Failed to URL encode r2h-token for EPG URL");
+-        /* Continue without token */
+-        has_r2h_token = 0;
+-      }
+-    }
+-
+-    if (has_r2h_token && encoded_token) {
+-      /* Include r2h-token in EPG URL */
+-      if (epg->is_gzipped) {
+-        written = snprintf(dst_ptr, result_size - result_used, "#EXTM3U x-tvg-url=\"%sepg.xml.gz?r2h-token=%s\"\n\n",
+-                           base_url, encoded_token);
+-      } else {
+-        written = snprintf(dst_ptr, result_size - result_used, "#EXTM3U x-tvg-url=\"%sepg.xml?r2h-token=%s\"\n\n",
+-                           base_url, encoded_token);
+-      }
+-    } else {
+-      /* No token, just basic EPG URL */
+-      if (epg->is_gzipped) {
+-        written = snprintf(dst_ptr, result_size - result_used, "#EXTM3U x-tvg-url=\"%sepg.xml.gz\"\n\n", base_url);
+-      } else {
+-        written = snprintf(dst_ptr, result_size - result_used, "#EXTM3U x-tvg-url=\"%sepg.xml\"\n\n", base_url);
+-      }
+-    }
+-
+-    if (written > 0) {
+-      dst_ptr += written;
+-      result_used += written;
+-    }
+-
+-    if (encoded_token) {
+-      free(encoded_token);
+-    }
+-  } else {
+-    /* No EPG, just add basic header */
+-    int written = snprintf(dst_ptr, result_size - result_used, "#EXTM3U\n\n");
+-    if (written > 0) {
+-      dst_ptr += written;
+-      result_used += written;
+-    }
+-  }
+-
+-  /* Copy half-transformed content while replacing placeholders */
+-  src_ptr = half_transformed;
+-  while (*src_ptr) {
+-    /* Check if we're at a placeholder */
+-    if (strncmp(src_ptr, M3U_BASE_URL_PLACEHOLDER, placeholder_len) == 0) {
+-      /* Replace with base URL */
+-      size_t remaining = result_size - result_used;
+-      if (base_url_len >= remaining) {
+-        /* Need to grow buffer */
+-        size_t new_size = result_size * 2;
+-        char *new_result = realloc(result, new_size);
+-        if (!new_result) {
+-          logger(LOG_ERROR, "Failed to grow result buffer");
+-          free(result);
+-          free(base_url);
+-          return NULL;
+-        }
+-        result = new_result;
+-        result_size = new_size;
+-        dst_ptr = result + result_used;
+-      }
+-
+-      memcpy(dst_ptr, base_url, base_url_len);
+-      dst_ptr += base_url_len;
+-      result_used += base_url_len;
+-      src_ptr += placeholder_len;
+-    } else {
+-      /* Copy character as-is */
+-      if (result_used >= result_size - 1) {
+-        /* Need to grow buffer */
+-        size_t new_size = result_size * 2;
+-        char *new_result = realloc(result, new_size);
+-        if (!new_result) {
+-          logger(LOG_ERROR, "Failed to grow result buffer");
+-          free(result);
+-          free(base_url);
+-          return NULL;
+-        }
+-        result = new_result;
+-        result_size = new_size;
+-        dst_ptr = result + result_used;
+-      }
+-
+-      *dst_ptr++ = *src_ptr++;
+-      result_used++;
+-    }
+-  }
++  int written = epg->url ? snprintf(result, header, "#EXTM3U x-tvg-url=\"%s%s%s%s\"\n\n", base_url, suffix, query, value)
++                         : snprintf(result, header, "#EXTM3U\n\n");
++  free(token);
++  if (written < 0 || (size_t)written >= header) {
++    free(result);
++    free(base_url);
++    return NULL;
++  }
++  char *dst_ptr = result + written;
++  p = half_transformed;
++  const char *marker;
++  while ((marker = strstr(p, M3U_BASE_URL_PLACEHOLDER))) {
++    size_t span = (size_t)(marker - p);
++    memcpy(dst_ptr, p, span);
++    dst_ptr += span;
++    memcpy(dst_ptr, base_url, base_len);
++    dst_ptr += base_len;
++    p = marker + marker_len;
++  }
++  size_t remaining = half_size - (size_t)(p - half_transformed);
++  memcpy(dst_ptr, p, remaining);
++  dst_ptr += remaining;
+ 
+   /* Null terminate */
+   *dst_ptr = '\0';

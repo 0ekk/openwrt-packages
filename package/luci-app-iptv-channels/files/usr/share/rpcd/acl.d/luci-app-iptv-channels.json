@@ -1,0 +1,15 @@
+{
+  "luci-app-iptv-channels": {
+    "description": "Manage IPTV feed sources and updates",
+    "read": {
+      "uci": ["iptv-channels"],
+      "ubus": { "file": ["read"] },
+      "file": { "/var/run/iptv-channels/status.json": ["read"] }
+    },
+    "write": {
+      "uci": ["iptv-channels"],
+      "ubus": { "file": ["exec"] },
+      "file": { "/etc/init.d/iptv-channels refresh": ["exec"] }
+    }
+  }
+}

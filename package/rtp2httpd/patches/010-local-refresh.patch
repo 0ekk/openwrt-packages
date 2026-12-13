@@ -1,0 +1,245 @@
+--- a/src/http_fetch.h
++++ b/src/http_fetch.h
+@@ -2,6 +2,9 @@
+ #define __HTTP_FETCH_H__
+ 
+ #include <stddef.h>
++#include <sys/stat.h>
++
++int local_file_unchanged(const char *url, struct stat *previous);
+ 
+ /* Async HTTP fetch context (opaque) */
+ typedef struct http_fetch_ctx_s http_fetch_ctx_t;
+--- a/src/http_fetch.c
++++ b/src/http_fetch.c
+@@ -9,6 +9,26 @@
+ #include <string.h>
+ #include <sys/stat.h>
+ #include <unistd.h>
++
++int local_file_unchanged(const char *url, struct stat *previous) {
++  struct stat st;
++  if (strncmp(url, "file://", 7) || stat(url + 7, &st) || !S_ISREG(st.st_mode)) {
++    previous->st_mode = 0;
++    return 0;
++  }
++  if (previous->st_mode && previous->st_dev == st.st_dev && previous->st_ino == st.st_ino &&
++      previous->st_size == st.st_size && previous->st_mtime == st.st_mtime && previous->st_ctime == st.st_ctime &&
++#ifdef __APPLE__
++      previous->st_mtimespec.tv_nsec == st.st_mtimespec.tv_nsec && previous->st_ctimespec.tv_nsec == st.st_ctimespec.tv_nsec)
++#else
++      previous->st_mtim.tv_nsec == st.st_mtim.tv_nsec && previous->st_ctim.tv_nsec == st.st_ctim.tv_nsec)
++#endif
++    return 1;
++
++  /* Stamp before opening so a concurrent rename can only cause an extra refresh. */
++  *previous = st;
++  return 0;
++}
+ 
+ #define HTTP_FETCH_BUFFER_SIZE 8192         /* Read buffer size for async fetch */
+ #define MAX_HTTP_CONTENT (20 * 1024 * 1024) /* 10MB max */
+@@ -352,6 +372,11 @@
+       size_t read_size = fread(content, 1, file_size, fp);
+       content[read_size] = '\0';
+       fclose(fp);
++      if (read_size != (size_t)file_size) {
++        free(content);
++        content = NULL;
++        read_size = 0;
++      }
+ 
+       logger(LOG_DEBUG, "file:// fetch completed synchronously (%zu bytes): %s", read_size, url);
+ 
+--- a/src/epg.h
++++ b/src/epg.h
+@@ -3,12 +3,14 @@
+ 
+ #include <stddef.h>
+ #include <stdint.h>
++#include <sys/stat.h>
+ 
+ /* EPG cache structure */
+ typedef struct {
+   char *url;               /* EPG source URL */
+   int data_fd;             /* tmpfs file descriptor for EPG data (file-backed), or -1 if not
+                               available */
++  struct stat local_file;
+   size_t data_size;        /* Size of EPG data */
+   int is_gzipped;          /* 1 if data is gzip compressed (based on URL), 0 otherwise */
+   int fetch_error_count;   /* Number of consecutive fetch errors */
+--- a/src/epg.c
++++ b/src/epg.c
+@@ -87,7 +87,12 @@
+   (void)ctx;       /* Unused */
+   (void)user_data; /* Unused */
+ 
++  if (fd >= 0 && !content_size && epg_cache.data_fd >= 0) {
++    close(fd);
++    fd = -1;
++  }
+   if (fd < 0) {
++    epg_cache.local_file.st_mode = 0;
+     epg_cache.fetch_error_count++;
+ 
+     /* Schedule retry if we haven't exceeded max retries */
+@@ -142,6 +147,7 @@
+     close(epg_cache.data_fd);
+     epg_cache.data_fd = -1;
+   }
++  epg_cache.local_file.st_mode = 0;
+   epg_cache.data_size = 0;
+   epg_cache.is_gzipped = 0;
+   epg_cache.fetch_error_count = 0;
+@@ -256,6 +262,9 @@
+     return -1;
+   }
+ 
++  if (local_file_unchanged(epg_cache.url, &epg_cache.local_file) && epg_cache.data_fd >= 0)
++    return 0;
++
+   logger(LOG_INFO, "Starting async EPG fetch from: %s", epg_cache.url);
+ 
+   /* Start async fetch with fd-based callback (file-backed)
+--- a/src/m3u.h
++++ b/src/m3u.h
+@@ -3,11 +3,15 @@
+ 
+ #include <stdint.h>
+ #include <stdio.h>
++#include <sys/stat.h>
+ 
+ /* M3U cache structure for external M3U state tracking */
+ typedef struct {
+   int retry_count;         /* Current retry count (0-8) */
+   int64_t next_retry_time; /* Next retry time in milliseconds (0 if not retrying) */
++
++  struct stat local_file;
++  int owns_local_epg; /* A local external playlist supplied the current file guide. */
+ 
+   /* Transformed M3U playlist buffer */
+   char *transformed_m3u;             /* Dynamic buffer for transformed playlist */
+--- a/src/m3u.c
++++ b/src/m3u.c
+@@ -858,6 +858,11 @@
+   /* Calculate MD5 hash of playlist content */
+   md5Init(&ctx);
+   md5Update(&ctx, (uint8_t *)m3u_cache.transformed_m3u, m3u_cache.transformed_m3u_used);
++  /* The generated header can change without a single channel changing. */
++  if (m3u_cache.owns_local_epg) {
++    uint8_t header[] = "x-tvg-url";
++    md5Update(&ctx, header, sizeof(header) - 1);
++  }
+   md5Finalize(&ctx);
+ 
+   /* Convert digest to hex string */
+@@ -918,6 +923,8 @@
+     free(cache->transformed_m3u);
+     cache->transformed_m3u = NULL;
+   }
++  cache->local_file.st_mode = 0;
++  cache->owns_local_epg = 0;
+   cache->transformed_m3u_size = 0;
+   cache->transformed_m3u_used = 0;
+   cache->transformed_m3u_inline_end = 0;
+@@ -1105,6 +1112,7 @@
+    * lines of the same entry stay contiguous. */
+   int pending_entry_gap = 0;
+   int entry_count = 0;
++  int found_guide = 0;
+   size_t line_len;
+   char proxy_url[MAX_URL_LENGTH];
+   char transformed_line[MAX_M3U_LINE];
+@@ -1176,7 +1184,10 @@
+ 
+         /* Set EPG URL directly (don't fetch yet - will be triggered after
+          * parsing) */
+-        epg_set_url(tvg_url);
++        found_guide = 1;
++        if (epg_set_url(tvg_url) == 0)
++          m3u_cache.owns_local_epg = service_source == SERVICE_SOURCE_EXTERNAL &&
++                                     !strncmp(source_url, "file://", 7) && !strncmp(tvg_url, "file://", 7);
+         free(tvg_url);
+       }
+ 
+@@ -1429,6 +1440,9 @@
+   /* Mark the end of inline content if this was inline parsing */
+   if (service_source == SERVICE_SOURCE_INLINE) {
+     m3u_cache.transformed_m3u_inline_end = m3u_cache.transformed_m3u_used;
++  } else if (!found_guide && m3u_cache.owns_local_epg) {
++    epg_cleanup();
++    m3u_cache.owns_local_epg = 0;
+   }
+ 
+   logger(LOG_INFO, "Parsed %d M3U entries, generated transformed playlist (%zu bytes)", entry_count,
+@@ -1693,16 +1707,54 @@
+   }
+ }
+ 
++/* Reject partial local writes before releasing services. Use the parser's line
++ * boundaries, name extraction and stream URL rules. */
++static int has_playlist_entry(const char *content) {
++  int pending = 0, complete = 0;
++  char line[MAX_M3U_LINE], name[MAX_SERVICE_NAME];
++  if (!strncmp(content, "\xEF\xBB\xBF", 3))
++    content += 3;
++  while (*content) {
++    size_t len = strcspn(content, "\n");
++    if (len >= sizeof(line))
++      return 0;
++    memcpy(line, content, len);
++    content += len;
++    if (*content)
++      content++;
++    while (len && isspace((unsigned char)line[len - 1]))
++      len--;
++    line[len] = '\0';
++    if (!strncmp(line, "#EXTINF:", 8)) {
++      if (pending || extract_service_name(line, name, sizeof(name)))
++        return 0;
++      pending = 1;
++    } else if (pending && len && line[0] != '#') {
++      if (!m3u_line_looks_like_url(line))
++        return 0;
++      complete = 1;
++      pending = 0;
++    }
++  }
++  return complete && !pending;
++}
++
+ /* Callback for async M3U fetch completion */
+ static void m3u_reload_async_callback(http_fetch_ctx_t *ctx, char *content, size_t content_size, void *user_data) {
+   int epfd;
+ 
+   (void)ctx;          /* Unused */
+-  (void)content_size; /* Unused */
+-
+   epfd = (int)(intptr_t)user_data; /* Retrieve epfd from user_data */
+ 
++  if (content && m3u_cache.transformed_m3u_used > m3u_cache.transformed_m3u_inline_end &&
++      !strncmp(config.external_m3u_url, "file://", 7) &&
++      (memchr(content, '\0', content_size) || !has_playlist_entry(content))) {
++    logger(LOG_WARN, "Incomplete local playlist, retaining previous services");
++    free(content);
++    content = NULL;
++  }
+   if (!content) {
++    m3u_cache.local_file.st_mode = 0;
+     /* Schedule retry if we haven't exceeded max retries */
+     if (m3u_cache.retry_count < M3U_MAX_RETRY_COUNT) {
+       int64_t delay_ms = (int64_t)m3u_retry_delays[m3u_cache.retry_count] * 1000;
+@@ -1757,6 +1809,13 @@
+     return -1;
+   }
+ 
++  if (local_file_unchanged(config.external_m3u_url, &m3u_cache.local_file) &&
++      m3u_cache.transformed_m3u_used > m3u_cache.transformed_m3u_inline_end) {
++    if (epg_get_cache()->url)
++      epg_fetch_async(epfd);
++    return 0;
++  }
++
+   logger(LOG_DEBUG, "Starting async reload of external M3U: %s", config.external_m3u_url);
+ 
+   /* Start async fetch - supports both HTTP(S) and file:// URLs

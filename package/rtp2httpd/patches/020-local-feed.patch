@@ -1,0 +1,32 @@
+--- a/openwrt-support/rtp2httpd/files/rtp2httpd.conf
++++ b/openwrt-support/rtp2httpd/files/rtp2httpd.conf
+@@ -40,8 +40,8 @@
+ 	# option r2h_token 'your-secret-token-here'
+ 	# option access_log '/tmp/rtp2httpd-access.log'
+ 	# option log_format '$client_addr [$time_iso8601] "$service_url" $service_type "$upstream_url"'
+-	# option external_m3u 'https://example.com/playlist.m3u'
+-	# option external_m3u_update_interval '7200'
++	option external_m3u 'file:///etc/iptv-channels/output/sctv.m3u'
++	option external_m3u_update_interval '60'
+ 	# option mcast_rejoin_interval '0'
+ 	# option fcc_listen_port_range '40000-40100'
+ 	# option http_proxy_user_agent 'rtp2httpd-http-proxy/1.0'
+--- a/openwrt-support/luci-app-rtp2httpd/htdocs/luci-static/resources/view/rtp2httpd.js
++++ b/openwrt-support/luci-app-rtp2httpd/htdocs/luci-static/resources/view/rtp2httpd.js
+@@ -644,6 +644,7 @@
+         "Fetch M3U playlist from a URL (file://, http://, https:// supported). Example: https://example.com/playlist.m3u or file:///path/to/playlist.m3u"
+       )
+     );
++    o.value("file:///etc/iptv-channels/output/sctv.m3u", _("Local IPTV Channels playlist"));
+     o.placeholder = "https://example.com/playlist.m3u";
+     o.depends("use_config_file", "0");
+ 
+@@ -653,7 +654,7 @@
+       "external_m3u_update_interval",
+       _("External M3U Update Interval"),
+       _(
+-        "External M3U automatic update interval in seconds (default: 7200 = 2 hours). Set to 0 to disable automatic updates."
++        "Fresh installations check local IPTV files every 60 seconds. Unchanged local files are skipped. For remote feeds, choose a longer interval. Clear for the daemon default (7200 seconds) or set 0 to disable periodic updates."
+       )
+     );
+     o.datatype = "uinteger";

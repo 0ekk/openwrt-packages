@@ -1,0 +1,7 @@
+{
+  "admin/services/iptv-channels": {
+    "title": "IPTV Channels",
+    "action": { "type": "view", "path": "iptv-channels" },
+    "depends": { "acl": ["luci-app-iptv-channels"] }
+  }
+}

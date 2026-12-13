@@ -1,0 +1,8 @@
+config feeds 'feeds'
+	option enabled '0'
+	option format 'm3u'
+	option channels ''
+	option guide ''
+	option channel_hours '4'
+	option guide_hours '12'
+	option proxy 'http://127.0.0.1:5140'
