@@ -4,7 +4,7 @@ UDP full cone NAT (NAT1) for IPv4, optionally TCP and masqueraded IPv6 (NAT66), 
 router with firewall4, without reflashing: `xt_FULLCONENAT` (`kmod-ipt-fullconenat`,
 `iptables-mod-fullconenat`), a firewall4 include (`fullcone`) and a LuCI page
 (`luci-app-fullcone`, Network → Full Cone NAT).
-Design notes: [plan/2026-10-26-fullcone.md](plan/2026-10-26-fullcone.md).
+Design notes: [plans/2026-10-26-fullcone.md](plans/2026-10-26-fullcone.md).
 
 ## Install
 

@@ -75,4 +75,4 @@ ROUTER=root@<router> ./install.sh         # install out/*.apk without the feed
 
 The workflow signs `packages.adb` with the `APK_SIGN_KEY` secret (EC P-256 private key, PEM);
 the public half is `keys/openwrt-packages.pem`. To rotate: make a new pair, replace the secret
-and `keys/`, and install the new public key on every router. Design notes: [docs/plans/](docs/plans/) and [earlier plans](docs/plan/).
+and `keys/`, and install the new public key on every router. Design notes: [docs/plans/](docs/plans/).

@@ -4,7 +4,7 @@ Procedure for moving a router to a new OpenWrt release when it runs packages fro
 packages installed from `.apk` files that are in no feed. Rehearsed in QEMU from 25.12.5 to
 25.12.6 on x86/64 ext4 with the root partition grown by the
 [expand-root](https://openwrt.org/docs/guide-user/advanced/expand_root) uci-defaults scripts;
-results in [plan/2026-11-02-firmware-upgrade.md](plan/2026-11-02-firmware-upgrade.md).
+results in [plans/2026-11-02-firmware-upgrade.md](plans/2026-11-02-firmware-upgrade.md).
 
 ## What goes wrong otherwise
 

@@ -3,7 +3,7 @@
 Netdata 1.33.1 built with HTTPS, and its LuCI pages. The official package is built without HTTPS.
 Config format and package names are those of the `@fantastic` feed, which dropped both packages;
 the build follows the official `netdata` 1.33.1-r8 (source, patches, CVE-2023-22496 and CVE-2023-22497
-fixes, system SQLite). Design notes: [plan/2026-11-30-fantastic-ports.md](plan/2026-11-30-fantastic-ports.md).
+fixes, system SQLite). Design notes: [plans/2026-11-30-fantastic-ports.md](plans/2026-11-30-fantastic-ports.md).
 
 ## Install
 

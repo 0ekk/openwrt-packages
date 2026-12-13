@@ -5,7 +5,7 @@ Public TCP/UDP ports for LAN hosts behind a full cone NAT, with
 [openwrt-natmapt](https://github.com/muink/openwrt-natmapt) (20a3b03, MIT) and
 [luci-app-natmapt](https://github.com/muink/luci-app-natmapt) (1b023f9, Apache-2.0) that starts
 reliably at boot and adds a Telegram bot. Config format and package names are upstream's.
-Design notes: [plan/2026-11-30-natmapt.md](plan/2026-11-30-natmapt.md).
+Design notes: [plans/2026-11-30-natmapt.md](plans/2026-11-30-natmapt.md).
 
 ## Install
 
