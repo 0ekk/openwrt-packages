@@ -12,6 +12,7 @@ index with the install commands for every feed).
 | `rtp2httpd`, `luci-app-rtp2httpd` | [Stream proxy and LuCI settings](docs/iptv.md) with live reload of local playlists and guides |
 | `luci-app-iptv-channels` | Scheduled M3U, Sichuan export and XMLTV import. This fork needs an independent source. [Read before upgrading](docs/iptv.md#upgrading-and-rolling-back) if you use device login. |
 | `stuntman-client` | STUN client for the NAT check of `luci-app-natmapt` |
+| `kubelet`, `kubeadm`, `kubectl`, `crictl` | Kubernetes node tools, static, new patch releases are packaged automatically. [Read before installing](docs/kubernetes.md): pin the minor version |
 | `luci-app-openclash` | [OpenClash](https://github.com/vernesong/OpenClash) release file, published unchanged |
 
 Builds exist for each file in [sdk/](sdk/) (now: 25.12.5 and 25.12.6, x86/64). Kernel modules
@@ -37,7 +38,8 @@ lines with the three above.
 
 Upgrade: `apk update && apk upgrade` (everything), or only these packages with
 `apk add -u luci-app-fullcone fullcone iptables-mod-fullconenat kmod-ipt-fullconenat`, which
-also upgrades their dependencies (e.g. `luci-base`); add `--simulate` first. Packages that were
+also upgrades their dependencies (e.g. `luci-base`); add `--simulate` first. Kubernetes has its own
+order: [docs/kubernetes.md](docs/kubernetes.md). Packages that were
 installed from files stay pinned to that file until `apk add <name>` re-adds them by name.
 
 Compare the downloaded key with [keys/openwrt-packages.pem](keys/openwrt-packages.pem) in this

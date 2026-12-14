@@ -1,0 +1,73 @@
+name: kubernetes
+
+# Looks for a new Kubernetes patch release every day and publishes it: a test build with the new
+# version, then a commit to main, then the feed workflow. If the build fails, main and the feed
+# stay as they are. Minor versions and crictl only change by hand, after reading docs/kubernetes.md:
+#   gh workflow run kubernetes.yml -f minor=1.38
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+    inputs:
+      minor:
+        description: Minor version to move to, e.g. 1.38 (empty = newest patch release of the current one)
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kubernetes
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.update.outputs.version }}
+      blob: ${{ steps.update.outputs.blob }}
+      makefile: ${{ steps.update.outputs.makefile }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install cosign
+        run: |
+          curl -fsSL --retry 3 -o cosign https://github.com/sigstore/cosign/releases/download/v3.1.6/cosign-linux-amd64
+          echo "318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6  cosign" | sha256sum -c -
+          sudo install cosign /usr/local/bin/
+      # The outputs are fixed before the build, which runs third-party code.
+      - id: update
+        env:
+          MINOR: ${{ inputs.minor }}
+        run: |
+          blob=$(git rev-parse HEAD:package/kubernetes/Makefile)
+          version=$(.github/kubernetes-update.sh ${MINOR:+"$MINOR"})
+          {
+            echo "version=$version"
+            echo "blob=$blob"
+            echo "makefile=$(base64 -w0 package/kubernetes/Makefile)"
+          } >> "$GITHUB_OUTPUT"
+          echo "New version: ${version:-none}" >> "$GITHUB_STEP_SUMMARY"
+      - if: steps.update.outputs.version != ''
+        run: sudo apt-get update && sudo apt-get install -y gawk gettext libncurses-dev rsync unzip zstd file
+      - if: steps.update.outputs.version != ''
+        run: ./build.sh
+
+  publish:
+    needs: build
+    if: needs.build.outputs.version != ''
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.build.outputs.version }}
+      BLOB: ${{ needs.build.outputs.blob }}
+      MAKEFILE: ${{ needs.build.outputs.makefile }}
+    steps:
+      # Through the API: GitHub signs the commit, and refuses it if the file changed in the meantime.
+      - run: |
+          gh api -X PUT "repos/$GITHUB_REPOSITORY/contents/package/kubernetes/Makefile" --silent \
+            -f branch=main -f message="Update to $VERSION" -f sha="$BLOB" -f content="$MAKEFILE"
+      # A commit made with the workflow token does not start the feed workflow.
+      - run: gh workflow run feed.yml -R "$GITHUB_REPOSITORY" --ref main
