@@ -46,6 +46,30 @@ The foreground command exits 0 for success, 1 on failure and 2 when busy. A fail
 
 Fresh proxy configurations check `file:///etc/iptv-channels/output/sctv.m3u` every 60 seconds. `0` disables periodic checks. Choose a longer interval for a remote playlist because each poll fetches the remote content. The separate **Use Config File** mode reads `/etc/rtp2httpd.conf` instead of these UCI options.
 
+## Routing the provider network
+
+Never put provider prefixes in the main routing table. They are public ranges that other hosts also use. The router would send its own traffic for those hosts, such as Tailscale hole punching, out of the IPTV port with the IPTV address. Keep the routes in a separate table that only traffic leaving through the IPTV interface consults. The proxy binds its upstream sockets to that interface, so it needs no main-table route.
+
+```sh
+uci batch <<EOF
+add network route
+set network.@route[-1].interface='iptv'
+set network.@route[-1].target='198.51.100.0/24'
+set network.@route[-1].gateway='192.0.2.1'
+set network.@route[-1].table='100'
+set network.iptv_rule=rule
+set network.iptv_rule.out='iptv'
+set network.iptv_rule.lookup='100'
+set network.iptv_rule.priority='101'
+commit network
+EOF
+/etc/init.d/network reload
+ip route get 198.51.100.1             # WAN
+ip route get 198.51.100.1 oif eth3    # IPTV device, table 100
+```
+
+Replace the interface, device, prefix and gateway with your own. A client that binds to the IPTV address instead of the device also needs a rule for that source address.
+
 ## Upgrading and rolling back
 
 These APKs reuse the upstream names. This is **not** a drop-in replacement for `sciptv-channels` authentication, automatic discovery, the old file service, Git sync or bespoke deployment scripts. Do not upgrade the updater if the only available input requires those features. The proxy can instead consume an existing locally published M3U on its own. A working external producer should publish by rename and include a local `x-tvg-url` if needed.
