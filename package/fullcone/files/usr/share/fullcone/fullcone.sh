@@ -1,18 +1,46 @@
 #!/bin/sh
-# UDP (and, with option tcp, TCP) full cone NAT for fw4 via xt_FULLCONENAT (iptables-nft, table ip nat;
-# with option ipv6, also NAT66 in table ip6 nat).
+# UDP (and, with option tcp, TCP) full cone NAT for fw4 via xt_FULLCONENAT in table nat (with option ipv6,
+# also NAT66 in the IPv6 table nat). Option backend chooses which tables:
+#   nft (default)  nftables "table ip nat" and "table ip6 nat", written with iptables-nft
+#   legacy         the legacy iptables tables, written with iptables-legacy. For routers whose containers read
+#                  the iptables tables: an xt target in nftables makes every iptables-nft-save without
+#                  libipt_FULLCONENAT (such as the ones in calico-node and kube-proxy) fail on the whole table.
 # fw4 sources this file as a firewall include with no arguments (= apply) after every
 # start/reload; it must never call fw4 itself (fw4 holds its lock while running includes).
 # Usage: fullcone.sh [apply|status|stop]; FULLCONE_FORCE=1 applies while disabled in uci.
 
-IPT="iptables-nft -w -t nat"
-# xtables-nft (pulled in by iptables-nft) is built with IPv6; the ip6tables-nft package only adds
-# symlinks and kmod-ip6tables.
-IPT6="xtables-nft-multi ip6tables-nft -w -t nat"
-
 fc_get() {
 	uci -q get "fullcone.main.$1"
 }
+
+# fc_ipt BACKEND FAMILY: the command for that table nat. xtables-nft (pulled in by iptables-nft) is built
+# with IPv6; the ip6tables-nft package only adds symlinks and kmod-ip6tables. The iptables-zz-legacy
+# packages only add symlinks too, and they would take the name iptables from iptables-nft.
+fc_ipt() {
+	case $1-$2 in
+	nft-ip) echo "iptables-nft -w -t nat" ;;
+	nft-ip6) echo "xtables-nft-multi ip6tables-nft -w -t nat" ;;
+	legacy-ip) echo "xtables-legacy-multi iptables-legacy -w -t nat" ;;
+	legacy-ip6) echo "xtables-legacy-multi ip6tables-legacy -w -t nat" ;;
+	esac
+}
+
+# fc_has BACKEND FAMILY: that table nat exists. Reading a missing one with iptables would create it.
+fc_has() {
+	if [ "$1" = nft ]; then
+		nft list table "$2" nat >/dev/null 2>&1
+	else
+		grep -qx nat "/proc/net/$2_tables_names" 2>/dev/null
+	fi
+}
+
+if [ "$(fc_get backend)" = legacy ]; then
+	BACKEND=legacy OTHER=nft
+else
+	BACKEND=nft OTHER=legacy
+fi
+IPT=$(fc_ipt $BACKEND ip)
+IPT6=$(fc_ipt $BACKEND ip6)
 
 # Derived from uci, not runtime state: at boot fw4 runs before network is up.
 fc_lan() {
@@ -87,10 +115,10 @@ fc_chains() {
 	return 0
 }
 
-# Only touches table ip6 nat when it exists, so IPv4-only setups never get one.
-fc_chains6_del() {
-	nft list table ip6 nat >/dev/null 2>&1 || return 0
-	fc_chains del $IPT6
+# fc_del BACKEND FAMILY: only where that table exists, so IPv4-only setups never get an IPv6 one.
+fc_del() {
+	fc_has "$1" "$2" || return 0
+	fc_chains del $(fc_ipt "$1" "$2")
 }
 
 # fc_rules LAN WAN PROTOS IPTABLES...
@@ -110,8 +138,11 @@ fc_apply() {
 	local lan wan lan6= protos
 	# Sets first: an empty set makes fw4 masquerade everything again.
 	fc_sets_flush
+	# After a backend switch the old rules would still NAT.
+	fc_del $OTHER ip
+	fc_del $OTHER ip6
 	fc_chains add $IPT
-	fc_chains6_del
+	fc_del $BACKEND ip6
 
 	if [ "$(fc_get enabled)" != 1 ] && [ "$FULLCONE_FORCE" != 1 ]; then
 		fc_rmmod
@@ -142,16 +173,19 @@ fc_apply() {
 	fc_sets_flush
 	$IPT -F FULLCONE_PRE 2>/dev/null
 	$IPT -F FULLCONE_POST 2>/dev/null
-	fc_chains6_del
+	fc_del $BACKEND ip6
 	logger -t fullcone -p daemon.warn \
 		"apply failed (lan='$lan' lan6='$lan6' wan='$wan' protos='$protos'), staying on fw4 masquerade"
 	return 1
 }
 
 fc_stop() {
+	local b
 	fc_sets_flush
-	fc_chains del $IPT
-	fc_chains6_del
+	for b in nft legacy; do
+		fc_del $b ip
+		fc_del $b ip6
+	done
 	fc_rmmod
 	return 0
 }
@@ -192,8 +226,11 @@ fc_status() {
 	lan=$(fc_lan)
 	lan6=$(fc_lan6)
 	wan=$(fc_wan)
-	rules=$($IPT -S FULLCONE_POST 2>/dev/null | grep -c FULLCONENAT)
-	$IPT -S FULLCONE_POST 2>/dev/null | grep -q -e '-p tcp .*-j FULLCONENAT' && tcp=true
+	rules=0
+	if fc_has $BACKEND ip; then
+		rules=$($IPT -S FULLCONE_POST 2>/dev/null | grep -c FULLCONENAT)
+		$IPT -S FULLCONE_POST 2>/dev/null | grep -q -e '-p tcp .*-j FULLCONENAT' && tcp=true
+	fi
 	sets=$(nft list set inet fw4 fullcone_wan 2>/dev/null | grep -c elements)
 	if [ "$rules" -gt 0 ] && [ "$sets" -gt 0 ]; then
 		mode=fullcone
@@ -205,15 +242,15 @@ fc_status() {
 	else
 		mode=disabled
 	fi
-	if nft list chain ip6 nat FULLCONE_POST 2>/dev/null | grep -q FULLCONENAT; then
+	if fc_has $BACKEND ip6 && $IPT6 -S FULLCONE_POST 2>/dev/null | grep -q FULLCONENAT; then
 		ipv6=active
 	elif [ "$(fc_get ipv6)" = 1 ]; then
 		ipv6=inactive
 	fi
 	inbound=$(fc_inbound "$wan")
 	[ -n "$inbound" ] || inbound='"inbound_udp":0,"inbound_tcp":0,"flows":[]'
-	printf '{"enabled":%s,"forced":%s,"module_loaded":%s,"tcp":%s,"ipv6":"%s","mode":"%s","lan":"%s","lan6":"%s","wan":"%s",%s}\n' \
-		$en $forced $loaded $tcp $ipv6 $mode "$lan" "$lan6" "$wan" "$inbound"
+	printf '{"enabled":%s,"forced":%s,"module_loaded":%s,"tcp":%s,"ipv6":"%s","backend":"%s","mode":"%s","lan":"%s","lan6":"%s","wan":"%s",%s}\n' \
+		$en $forced $loaded $tcp $ipv6 $BACKEND $mode "$lan" "$lan6" "$wan" "$inbound"
 }
 
 case "$1" in

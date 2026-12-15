@@ -3,6 +3,8 @@ NAT="ip netns exec fcl-lan python3 -I $TOP/test/fullcone/check_nat.py 203.0.113.
 # Runs on the lab host and enters both netns; each run takes its own LAN port (TIME_WAIT).
 CONE="python3 -I $TOP/test/fullcone/check_cone.py"
 IPT6="xtables-nft-multi ip6tables-nft -w -t nat"
+LIPT="xtables-legacy-multi iptables-legacy -w -t nat"
+LIPT6="xtables-legacy-multi ip6tables-legacy -w -t nat"
 # Switches go through the two ways a user changes them: LuCI (luci_set) and the documented shell
 # command (CLI). reload_config is not one of them: it skips changes it has not seen before.
 luci_set() {
@@ -10,7 +12,7 @@ luci_set() {
 }
 CLI='uci commit fullcone && /etc/init.d/fullcone reload 2>/dev/null'
 
-vm 'uci set fullcone.main.enabled=0 && uci set fullcone.main.tcp=0 && uci set fullcone.main.ipv6=0 && uci commit fullcone && /etc/init.d/firewall reload 2>/dev/null; dmesg -c >/dev/null'
+vm 'uci set fullcone.main.backend=nft && uci set fullcone.main.enabled=0 && uci set fullcone.main.tcp=0 && uci set fullcone.main.ipv6=0 && uci commit fullcone && /etc/init.d/firewall reload 2>/dev/null; dmesg -c >/dev/null'
 
 ! $NAT >/dev/null || fail "disabled but already full cone"
 ok "disabled: not full cone"
@@ -130,6 +132,36 @@ luci_set ipv6 0
 vm 'nft list chain ip6 nat FULLCONE_POST' >/dev/null 2>&1 && fail "ipv6 off again: IPv6 FULLCONE chain still present"
 ! $CONE udp 6 40520 >/dev/null || fail "ipv6 off again: IPv6 UDP still full cone"
 ok "ipv6 off again (LuCI): IPv6 back to fw4 masq6"
+
+# Backend legacy. In nftables an xt target makes every iptables-nft-save without libipt_FULLCONENAT fail
+# on the whole table, as the ones in the calico-node and kube-proxy containers do: emulated here with an
+# extension directory without it.
+vm 'rm -rf /tmp/xt && mkdir /tmp/xt && cp /usr/lib/iptables/*.so /tmp/xt/ && rm /tmp/xt/lib*_FULLCONENAT.so'
+SAVE='iptables-nft -w -t nat -S >/dev/null && XTABLES_LIBDIR=/tmp/xt iptables-nft-save -t nat'
+vm "$SAVE" >/dev/null 2>&1 && fail "backend nft: iptables-nft-save without the extension reads table nat"
+ok "backend nft: iptables-nft-save without the extension fails on table nat, as in containers"
+
+luci_set backend legacy
+vm '/usr/share/fullcone/fullcone.sh status' | grep -q '"backend":"legacy"' || fail "backend legacy: status does not report it"
+vm 'nft list ruleset' | grep -qE 'FULLCONE_(PRE|POST)|"FULLCONENAT"' && fail "backend legacy: FULLCONE rules still in nftables"
+vm "$LIPT -S FULLCONE_POST" | grep -q FULLCONENAT || fail "backend legacy: no rules in the legacy table"
+vm "$SAVE" >/dev/null || fail "backend legacy: iptables-nft-save without the extension cannot read table nat"
+$NAT >/dev/null || fail "backend legacy: UDP not full cone"
+$CONE tcp 4 40430 >/dev/null || fail "backend legacy: TCP not full cone"
+ok "backend legacy (LuCI): rules only in legacy iptables, table nat readable without the extension, UDP and TCP full cone"
+
+luci_set ipv6 1
+vm "$LIPT6 -S FULLCONE_POST" | grep -q FULLCONENAT || fail "backend legacy, ipv6 on: no rules in the legacy IPv6 table"
+$CONE udp 6 40530 >/dev/null || fail "backend legacy, ipv6 on: IPv6 UDP not full cone"
+luci_set ipv6 0
+vm "$LIPT6 -S FULLCONE_POST" >/dev/null 2>&1 && fail "backend legacy, ipv6 off: legacy IPv6 chain still present"
+ok "backend legacy: IPv6 UDP full cone when on, legacy IPv6 chain gone when off"
+
+luci_set backend nft
+vm "$LIPT -S FULLCONE_POST" >/dev/null 2>&1 && fail "backend nft again: legacy chain still present"
+vm 'nft list chain ip nat FULLCONE_POST' | grep -q FULLCONENAT || fail "backend nft again: no rules in nftables"
+$NAT >/dev/null || fail "backend nft again: UDP not full cone"
+ok "backend nft again (LuCI): legacy rules gone, nftables rules back, full cone"
 
 vm 'dmesg' | grep -q -E 'WARNING|BUG|Oops' && fail "kernel warning in dmesg"
 ok "dmesg clean"

@@ -1,7 +1,7 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=fullcone
-PKG_RELEASE:=6
+PKG_RELEASE:=7
 PKG_LICENSE:=GPL-2.0
 
 include $(INCLUDE_DIR)/package.mk
@@ -9,8 +9,8 @@ include $(INCLUDE_DIR)/package.mk
 define Package/fullcone
   SECTION:=net
   CATEGORY:=Network
-  TITLE:=UDP/TCP full cone NAT (IPv4, optionally NAT66) for firewall4 (xt_FULLCONENAT via iptables-nft)
-  DEPENDS:=+kmod-ipt-fullconenat +iptables-mod-fullconenat +iptables-nft
+  TITLE:=UDP/TCP full cone NAT (IPv4, optionally NAT66) for firewall4 (xt_FULLCONENAT via iptables-nft or legacy iptables)
+  DEPENDS:=+kmod-ipt-fullconenat +iptables-mod-fullconenat +iptables-nft +xtables-legacy +kmod-ipt-nat +kmod-ipt-nat6
   PKGARCH:=all
 endef
 

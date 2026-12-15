@@ -21,6 +21,12 @@ FULLCONE_FORCE=1 /usr/share/fullcone/fullcone.sh; /usr/share/fullcone/fullcone.s
 python3 test/fullcone/check_nat.py   # on a LAN host; expects "RESULT: Full Cone (NAT1)"
 ```
 
+Where the rules go: option `backend` (LuCI: Rule backend). `nft` (default) puts them in nftables
+`table ip nat`, where `iptables-save` shows them. `legacy` puts them in the legacy iptables table `nat`
+(`xtables-legacy-multi iptables-legacy -t nat -S`). Choose `legacy` when containers on the router read its
+iptables tables, such as Kubernetes (calico-node, kube-proxy): their iptables cannot read nftables rules
+that use FULLCONENAT and then fails on the whole table.
+
 Keep it on: tick Enable in LuCI, or `uci set fullcone.main.enabled=1; uci commit fullcone; /etc/init.d/fullcone reload`.
 Apply shell changes with `/etc/init.d/fullcone reload`, not `reload_config`: `reload_config` only
 acts on changes since its own last run, so it does nothing the first time after a boot and misses a
@@ -79,7 +85,7 @@ that leaves `pppoe-wan` directly gets full cone, as for IPv4.
 The module logs instead of failing hard; `dmesg | grep xt_FULLCONENAT` shows:
 
 - `rejected ...`: a FULLCONENAT rule with an invalid port or address range (`... IPv6 ...` for an
-  ip6tables rule), or outside the main network namespace, was refused (the `iptables-nft` command
+  ip6tables rule), or outside the main network namespace, was refused (the `iptables-nft` or `iptables-legacy` command
   fails, fullcone stays on masquerade).
 - `no free port, falling back to plain SNAT` (`no free IPv6 port, ...` for NAT66): every probed
   external port had a live mapping; that flow was NATed normally and has no full cone mapping.

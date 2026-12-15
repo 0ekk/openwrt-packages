@@ -84,6 +84,7 @@ function renderStatus(st) {
 	const rows = [
 		[ _('Mode'), (modes[st.mode] || st.mode) + (st.forced ? ' ' + _('(forced, not saved in the config)') : '') ],
 		[ _('IPv6 (NAT66)'), ipv6[st.ipv6] || ipv6.off ],
+		[ _('Rule backend'), st.backend === 'legacy' ? _('Legacy iptables') : _('nftables') ],
 		[ _('Kernel module'), st.module_loaded ? _('loaded') : _('not loaded') ],
 		[ _('LAN subnet'), st.lan || '-' ],
 		[ _('WAN device'), st.wan || '-' ],
@@ -118,6 +119,12 @@ return view.extend({
 		o = s.option(form.Flag, 'ipv6', _('IPv6 (NAT66)'),
 			_('Also full cone for IPv6 that the router masquerades (masq6 on the wan zone, e.g. a LAN with only ULA addresses). Has no effect without masq6: IPv6 with public LAN addresses is not NATed.'));
 		o.rmempty = false;
+
+		o = s.option(form.ListValue, 'backend', _('Rule backend'),
+			_('Where the rules go. Choose legacy iptables when containers on the router read its iptables tables, such as Kubernetes (calico-node, kube-proxy): they cannot read nftables rules that use FULLCONENAT.'));
+		o.value('nft', _('nftables (iptables-nft)'));
+		o.value('legacy', _('Legacy iptables'));
+		o.default = 'nft';
 
 		o = s.option(form.Value, 'lan_subnet', _('LAN subnet'),
 			_('IPv4 subnet that gets full cone NAT. Empty: derived from the lan interface.'));

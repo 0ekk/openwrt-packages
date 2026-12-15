@@ -4,6 +4,9 @@ config fullcone 'main'
 	option tcp '0'
 	# Also IPv6, only where fw4 masquerades it (masq6 on the wan zone, NAT66)
 	option ipv6 '0'
+	# Where the rules go: nft (nftables, via iptables-nft) or legacy (legacy iptables). legacy when containers
+	# on the router read its iptables tables, such as Kubernetes (calico-node, kube-proxy)
+	option backend 'nft'
 	# Empty: derived from network.lan / network.wan
 	option lan_subnet ''
 	option wan_device ''
