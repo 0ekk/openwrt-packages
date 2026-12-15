@@ -12,6 +12,7 @@ index with the install commands for every feed).
 | `rtp2httpd`, `luci-app-rtp2httpd` | [Stream proxy and LuCI settings](docs/iptv.md) with live reload of local playlists and guides |
 | `luci-app-iptv-channels` | Scheduled M3U, Sichuan export and XMLTV import. This fork needs an independent source. [Read before upgrading](docs/iptv.md#upgrading-and-rolling-back) if you use device login. |
 | `stuntman-client` | STUN client for the NAT check of `luci-app-natmapt` |
+| `pppoe-watchdog` | Re-dials the WAN after 3 minutes without an IPv4 address, then reboots the router, at most 3 times in a row. Settings in `/etc/config/pppoe-watchdog`, log tag `pppoe-watchdog` |
 | `kubelet`, `kubeadm`, `kubectl`, `crictl` | Kubernetes node tools, static, new patch releases are packaged automatically. [Read before installing](docs/kubernetes.md): pin the minor version |
 | `luci-app-openclash` | [OpenClash](https://github.com/vernesong/OpenClash) release file, published unchanged |
 

@@ -1,0 +1,7 @@
+config watchdog 'main'
+	# netifd interface to watch, usually the PPPoE one
+	option interface 'wan'
+	# Seconds without an IPv4 address before a re-dial, and again after the re-dial before a reboot (at least 30)
+	option timeout '180'
+	# Reboots in a row while the interface gets no address; after that it only re-dials. 0: never reboot
+	option max_reboots '3'

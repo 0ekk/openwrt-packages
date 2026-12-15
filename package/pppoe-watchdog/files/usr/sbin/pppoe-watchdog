@@ -1,0 +1,54 @@
+#!/bin/sh
+# Usage: pppoe-watchdog INTERFACE TIMEOUT MAX_REBOOTS (started by /etc/init.d/pppoe-watchdog).
+# When INTERFACE has had no IPv4 address for TIMEOUT seconds, re-dial it (ifup); when it still has none
+# TIMEOUT seconds after that, reboot. At most MAX_REBOOTS reboots in a row: the count survives the
+# reboots in STATE and is cleared once the interface has an address again; after that it only re-dials.
+# Does nothing while the interface is down on purpose (ifdown clears autostart) or netifd does not answer.
+IFACE=${1:-wan}
+TIMEOUT=$2
+MAX=$3
+STATE=/etc/pppoe-watchdog.reboots
+# A typo in the config must not turn into a reboot loop.
+case $TIMEOUT in '' | *[!0-9]*) TIMEOUT=180 ;; esac
+[ "$TIMEOUT" -ge 30 ] || TIMEOUT=30
+case $MAX in '' | *[!0-9]*) MAX=3 ;; esac
+since=
+redialed=
+
+log() {
+	logger -t pppoe-watchdog -p daemon.warn "$*"
+}
+
+while sleep 10; do
+	st=$(ifstatus "$IFACE" 2>/dev/null)
+	if [ -n "$(echo "$st" | jsonfilter -e '@["ipv4-address"][0].address' 2>/dev/null)" ]; then
+		if [ -n "$redialed" ] || [ -e "$STATE" ]; then
+			n=$(cat "$STATE" 2>/dev/null)
+			log "$IFACE has an IPv4 address again${n:+ after $n watchdog reboot(s)}"
+			rm -f "$STATE"
+		fi
+		since= redialed=
+		continue
+	fi
+	if [ "$(echo "$st" | jsonfilter -e @.autostart 2>/dev/null)" != true ]; then
+		since= redialed=
+		continue
+	fi
+	# Uptime, not the clock: NTP steps it after a boot.
+	now=$(cut -d. -f1 /proc/uptime)
+	[ -n "$since" ] || since=$now
+	[ $((now - since)) -ge "$TIMEOUT" ] || continue
+	n=$(cat "$STATE" 2>/dev/null)
+	n=${n:-0}
+	if [ -z "$redialed" ] || [ "$n" -ge "$MAX" ]; then
+		log "$IFACE has had no IPv4 address for $((now - since)) s: re-dialing"
+		ifup "$IFACE"
+		since=$now redialed=1
+	else
+		echo $((n + 1)) > "$STATE"
+		log "$IFACE still has no IPv4 address $((now - since)) s after re-dialing: reboot $((n + 1)) of $MAX"
+		sync
+		reboot
+		exit 0
+	fi
+done
