@@ -26,6 +26,12 @@ modules. Installing and upgrading them starts and restarts nothing. A node also 
   afterwards): a WAN outage in the middle would reboot the router.
 - On OpenWrt, `kubeadm upgrade` needs `--ignore-preflight-errors=SystemVerification`: the kernel has no readable configuration
   (`/proc/config.gz`), so the check fails with `failed to parse kernel config: unable to load kernel module: "configs"`.
+- `CoreDNSUnsupportedPlugins` stops `kubeadm upgrade plan` and `apply` when the Corefile uses a plugin option that kubeadm's
+  Corefile migration does not know, such as `rewrite ... answer name` (seen from 1.37 to 1.38, CoreDNS 1.15.0). Check in the
+  plugin's README for the new CoreDNS version that the option still exists, keep a copy of the ConfigMap
+  (`kubectl -n kube-system get configmap coredns -o yaml`), then add the check to the list:
+  `--ignore-preflight-errors=SystemVerification,CoreDNSUnsupportedPlugins`. kubeadm then leaves the Corefile as it is.
+  Compare a few DNS answers before and after.
 - Ignore no other check. `CreateJob` runs a test pod (the pause image, on any schedulable node) and fails when it has not completed
   after 60 s, so somewhere pods cannot start. Find out why before upgrading:
   `kubectl -n kube-system get pods,events | grep upgrade-health-check`.

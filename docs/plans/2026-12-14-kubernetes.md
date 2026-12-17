@@ -65,3 +65,11 @@ of the packages feed (see Go), a pull request per release (one more manual step 
   cluster and all four packages: move and reboot, all checks passed.
 - Not tested: both jobs of the workflow on GitHub (the commit through the API, its signature, starting `feed.yml`), an upgrade
   to a real new minor version, the 25.12.6 packages on a router.
+
+### Verification (2026-12-17)
+
+- A real cluster's control plane on an OpenWrt router went from 1.37.4 to 1.38.0 with the feed's packages, as in
+  [docs/kubernetes.md](../kubernetes.md). `kubeadm upgrade plan` stopped at `CoreDNSUnsupportedPlugins`: the Corefile uses
+  `rewrite ... answer name`, which the CoreDNS 1.15.0 README still documents. With that check ignored as well, `apply` took
+  about 5.5 minutes, moved etcd to 3.7.3-0 and CoreDNS to 1.15.0, and left the Corefile unchanged. DNS answers and the cluster
+  checks were the same before and after. `CreateJob` passed. The docs now describe when to ignore this check.
