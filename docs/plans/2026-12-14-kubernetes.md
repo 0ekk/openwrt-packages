@@ -64,7 +64,7 @@ of the packages feed (see Go), a pull request per release (one more manual step 
   touched by the package upgrade. All network and cluster checks passed afterwards and after a reboot. Repeated with a new
   cluster and all four packages: move and reboot, all checks passed.
 - Not tested: both jobs of the workflow on GitHub (the commit through the API, its signature, starting `feed.yml`), an upgrade
-  to a real new minor version, the 25.12.6 packages on a router.
+  to a real new minor version, the 25.12.6 packages on a router. The first two have been tested since; see Verification (2026-12-17).
 
 ### Verification (2026-12-17)
 
@@ -73,3 +73,7 @@ of the packages feed (see Go), a pull request per release (one more manual step 
   `rewrite ... answer name`, which the CoreDNS 1.15.0 README still documents. With that check ignored as well, `apply` took
   about 5.5 minutes, moved etcd to 3.7.3-0 and CoreDNS to 1.15.0, and left the Corefile unchanged. DNS answers and the cluster
   checks were the same before and after. `CreateJob` passed. The docs now describe when to ignore this check.
+- Both jobs of `kubernetes.yml` on GitHub, started with `gh workflow run kubernetes.yml -f minor=1.38` on 2026-12-16: `build`
+  took 55 minutes, `publish` committed the Makefile through the API (`Update to Kubernetes 1.38.0, crictl 1.38.0`, shown by
+  GitHub as verified) and started `feed.yml`, which succeeded. The router above installed its 1.38.0 packages from that feed.
+- Still not tested: the 25.12.6 packages on a router (that router runs 25.12.5).
