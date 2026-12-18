@@ -3,6 +3,8 @@
 # When INTERFACE has had no IPv4 address for TIMEOUT seconds, re-dial it (ifup); when it still has none
 # TIMEOUT seconds after that, reboot. At most MAX_REBOOTS reboots in a row: the count survives the
 # reboots in STATE and is cleared once the interface has an address again; after that it only re-dials.
+# Only re-dials, never reboots, while another IPv4 default route is up (a backup WAN such as LTE): a reboot
+# would cut that path too.
 # Does nothing while the interface is down on purpose (ifdown clears autostart) or netifd does not answer.
 IFACE=${1:-wan}
 TIMEOUT=$2
@@ -17,6 +19,12 @@ redialed=
 
 log() {
 	logger -t pppoe-watchdog -p daemon.warn "$*"
+}
+
+# A default route in the main table on a device ("*" is an unreachable/prohibit route). INTERFACE has no
+# address at this point, so the route belongs to another interface.
+backup_up() {
+	awk 'NR > 1 && $1 != "*" && $2 == "00000000" { found = 1 } END { exit !found }' /proc/net/route
 }
 
 while sleep 10; do
@@ -40,7 +48,7 @@ while sleep 10; do
 	[ $((now - since)) -ge "$TIMEOUT" ] || continue
 	n=$(cat "$STATE" 2>/dev/null)
 	n=${n:-0}
-	if [ -z "$redialed" ] || [ "$n" -ge "$MAX" ]; then
+	if [ -z "$redialed" ] || [ "$n" -ge "$MAX" ] || backup_up; then
 		log "$IFACE has had no IPv4 address for $((now - since)) s: re-dialing"
 		ifup "$IFACE"
 		since=$now redialed=1

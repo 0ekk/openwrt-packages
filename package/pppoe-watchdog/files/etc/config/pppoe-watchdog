@@ -3,5 +3,6 @@ config watchdog 'main'
 	option interface 'wan'
 	# Seconds without an IPv4 address before a re-dial, and again after the re-dial before a reboot (at least 30)
 	option timeout '180'
-	# Reboots in a row while the interface gets no address; after that it only re-dials. 0: never reboot
+	# Reboots in a row while the interface gets no address; after that it only re-dials. 0: never reboot.
+	# No reboot either while another IPv4 default route (for example an LTE backup WAN) is up
 	option max_reboots '3'

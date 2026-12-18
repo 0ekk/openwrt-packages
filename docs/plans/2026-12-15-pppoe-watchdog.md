@@ -41,3 +41,31 @@ QEMU lab (OpenWrt 25.12.5 behind PPPoE), 2026-12-15:
   changed config. `timeout abc` and `max_reboots x`: the process keeps running. A uci change restarts the instance
   with the new values. `apk del` stops it and removes the files and the rc.d link.
 - Not tested: a real ISP outage on a router, and a reboot of a Proxmox VM (the lab runs plain QEMU).
+
+## Implementation record
+
+### 2026-12-19: no reboot while another default route is up (release 2)
+
+Rationale: the router gets an LTE backup WAN (a Quectel EC20 as QMI interface `wwan`, default route with metric 50).
+When PPPoE fails, the router stays online over LTE. A watchdog reboot would cut that path too, together with the
+remote access and the Kubernetes control plane the backup is there for.
+
+| Topic | Decision | Why |
+|---|---|---|
+| Backup detection | Any IPv4 default route of the main table on a device: `/proc/net/route`, destination `00000000`, interface not `*` (unreachable and prohibit routes) | The watched interface has no address at that point, so such a route belongs to another uplink. No new setting, and it does not depend on `ip` (busybox or ip-full) |
+| Behavior | Re-dial every `timeout` instead of rebooting; the reboot count file is left alone | The same as after `max_reboots`; reboots come back once the backup route is gone |
+| Rejected | A uci list of backup interfaces checked through `ubus` | A setting for what the routing table already shows |
+
+Impact:
+- On a router with any other default route in the main table (for example a DHCP management network, as in the
+  lab), the watchdog only re-dials and never reboots.
+- Package release 2; no new dependency.
+
+Verification:
+- QEMU lab (OpenWrt 25.12.5), 2026-12-19: the first run of `test/pppoe-watchdog/check.sh` failed at "ISP gone":
+  the lab's DHCP management interface has a default route, which now counts as a backup. The suite turns that route
+  off while it runs (`network.mgmt.defaultroute=0`) and restores it at the end. Second run: 6/6 pass, among them the
+  new case: with a default route on br-lan and the ISP gone, re-dials every 30 s and no reboot; without it, the next
+  step is the reboot.
+- Router, 2026-12-19: the new script copied over `/usr/sbin/pppoe-watchdog` and the service restarted; the main
+  table has default routes on `pppoe-wan` and `wwan0`. Not tested yet: a real PPPoE outage with LTE up.
