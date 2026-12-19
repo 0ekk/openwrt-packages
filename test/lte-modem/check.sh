@@ -62,6 +62,7 @@ set lte-modem.modem.uqmi=/usr/bin/fake-uqmi
 set lte-modem.modem.sms_tool=/usr/bin/fake-sms_tool
 set lte-modem.modem.at_port=/tmp/fake-modem/no-tty
 set lte-modem.telegram.api=http://203.0.113.1:8081
+set lte-modem.modem.ip_url=http://203.0.113.1:8081/ip
 set lte-modem.telegram.token=123:abc
 add_list lte-modem.telegram.chat_id=42
 set lte-modem.telegram.sms_interval=10
@@ -112,6 +113,13 @@ EOF
 echo "$p" | jq -e --slurpfile e "$LM/pdus.json" '. == $e[0]' > /dev/null || fail "sms_pdus: $p"
 ok "sms_pdus: UCS-2 PDUs, concatenation, surrogate pairs kept whole"
 
+# The stub answers the address it sees, which is the PPPoE address: no NAT between the lab router and its internet.
+p=$(vm "ucode -e 'import * as lm from \"lte-modem\"; print(sprintf(\"%J\", lm.public_ip()));'")
+echo "$p" | jq -e '.default_route != null and (.uplinks | length) == 2 and .uplinks[0].interface == "wan" and
+	.uplinks[0].up and .uplinks[0].ipv4 != null and .uplinks[0].ipv4 == .uplinks[0].address and
+	.uplinks[1].interface == "wwan" and .uplinks[1].up == false' > /dev/null || fail "public_ip: $p"
+ok "public_ip: IPv4 asked through each uplink, LTE down"
+
 vm 'uci set lte-modem.telegram.enabled=1'
 lm_apply
 lm_wait 20 'grep -q "^setMyCommands " "$TG/calls" 2> /dev/null' || fail "bot: not started ($(cat "$TG/stub.log"))"
@@ -139,7 +147,7 @@ lm_reply 42 '/airplane on' 'Mode: low_power'
 lm_reply 42 '/airplane off' 'Mode: online'
 lm_reply 42 '/del ME:3' 'Deleted ME:3'
 vm 'grep -qx ME:3 /tmp/fake-modem/deleted' || fail "/del: message not deleted"
-lm_reply 42 /ip 'IPv4: .*IPv6 prefix: '
+lm_reply 42 /ip 'wan.*IPv4: [0-9.]+.*IPv6: .*IPv6 prefix: .*wwan: down'
 lm_reply 42 /help 'airplane on.off'
 ok "bot: /status /sms /read /send /airplane /del /ip /help"
 

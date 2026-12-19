@@ -92,12 +92,12 @@ function fmt_status(s) {
 }
 
 function fmt_ip(r) {
-	return join('\n', [
-		'IPv4: ' + (r.ipv4 ?? 'unknown'),
-		(r.wan ?? 'WAN') + ' address: ' + (r.wan_ipv4 ?? 'none'),
-		'IPv6: ' + (join(', ', r.ipv6) || 'none'),
-		'IPv6 prefix: ' + (join(', ', r.ipv6_prefix) || 'none'),
-	]);
+	return join('\n\n', map(r.uplinks, u => !u.up ? u.interface + ': down' : join('\n', [
+		u.interface + (u.interface == r.default_route ? ' (default route)' : ''),
+		'IPv4: ' + (u.ipv4 ?? 'unknown') + (u.address && u.address != u.ipv4 ? ' (address ' + u.address + ')' : ''),
+		'IPv6: ' + (join(', ', u.ipv6) || 'none'),
+		'IPv6 prefix: ' + (join(', ', u.ipv6_prefix) || 'none'),
+	])));
 }
 
 const COMMANDS = [

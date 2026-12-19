@@ -23,10 +23,12 @@ function conf() {
 		device: m.device ?? '/dev/cdc-wdm0',
 		at_port: m.at_port ?? '/dev/ttyUSB2',
 		iface: m.interface ?? 'wwan',
+		wan_iface: t.wan_interface ?? 'wan',
 		storage: length(list(m.storage)) ? list(m.storage) : [ 'ME', 'SM' ],
 		// Test hooks: the lab has no modem.
 		uqmi: m.uqmi ?? 'uqmi',
 		sms_tool: m.sms_tool ?? 'sms_tool',
+		ip_url: m.ip_url ?? 'https://ip.3322.net',
 		tg: {
 			enabled: t.enabled == '1',
 			token: t.token ?? '',
@@ -348,23 +350,34 @@ function at(command) {
 	return { output: r.out, rc: r.rc };
 }
 
-// IPv4 as seen from the internet (the PPPoE address is carrier-grade NAT), the address of the default route's
-// interface, and the global IPv6 addresses and prefixes of interfaces with an IPv6 default route (no NAT66).
+// Public addresses of the WAN and the LTE uplink. IPv4 as the internet sees it, asked through the uplink's device
+// (both can sit behind carrier-grade NAT); global IPv6 addresses and prefixes from netifd (no NAT66), from every
+// interface on that device (wan_6, and wwan itself, where qmi.sh puts the IPv6 address).
 function public_ip() {
-	const v4 = trim(run([ 'curl', '-4', '-s', '-m', '5', 'https://ip.3322.net' ], true).out);
-	const def = default_route();
-	let r = { ipv4: match(v4, /^[0-9]{1,3}(\.[0-9]{1,3}){3}$/) ? v4 : null, wan: def, wan_ipv4: def ? ipv4(def) : null, ipv6: [], ipv6_prefix: [] };
-	for (let i in call('network.interface', 'dump')?.interface ?? []) {
-		if (!i.up)
-			continue;
-		if (!length(filter(i.route ?? [], x => x.target == '::' && x.mask == 0)))
-			continue;
-		for (let a in i['ipv6-address'] ?? [])
-			if (match(a.address, /^[23]/))
-				push(r.ipv6, a.address);
-		for (let p in i['ipv6-prefix'] ?? [])
-			if (match(p.address, /^[23]/))
-				push(r.ipv6_prefix, p.address + '/' + p.mask);
+	const c = conf();
+	const all = call('network.interface', 'dump')?.interface ?? [];
+	let r = { default_route: default_route(), uplinks: [] };
+	for (let name in uniq([ c.wan_iface, c.iface ])) {
+		const i = filter(all, x => x.interface == name)[0];
+		const dev = i?.up ? i.l3_device : null;
+		let u = { interface: name, up: !!dev, ipv4: null, address: null, ipv6: [], ipv6_prefix: [] };
+		if (dev) {
+			const v4 = trim(run([ 'curl', '-4', '-s', '-m', '5', '--interface', dev, c.ip_url ], true).out);
+			u.ipv4 = match(v4, /^[0-9]{1,3}(\.[0-9]{1,3}){3}$/) ? v4 : null;
+			for (let j in all) {
+				if (!j.up || j.l3_device != dev)
+					continue;
+				if (!u.address)
+					u.address = j['ipv4-address']?.[0]?.address;
+				for (let a in j['ipv6-address'] ?? [])
+					if (match(a.address, /^[23]/))
+						push(u.ipv6, a.address);
+				for (let p in j['ipv6-prefix'] ?? [])
+					if (match(p.address, /^[23]/))
+						push(u.ipv6_prefix, p.address + '/' + p.mask);
+			}
+		}
+		push(r.uplinks, u);
 	}
 	return r;
 }

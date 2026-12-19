@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Telegram Bot API stub for test/lte-modem. Usage: telegram_stub.py ADDRESS PORT DIR.
 getUpdates serves DIR/updates (one JSON message object per line, taken whole) and waits up to 2 s for it;
-every other call is appended to DIR/calls as "<method> <JSON body>"."""
+every other call is appended to DIR/calls as "<method> <JSON body>". GET /ip answers the caller's address."""
 import json
 import os
 import sys
@@ -13,6 +13,13 @@ next_id = 100
 
 
 class Handler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        out = (self.client_address[0] + "\n").encode()
+        self.send_response(200 if self.path == "/ip" else 404)
+        self.send_header("Content-Length", str(len(out)))
+        self.end_headers()
+        self.wfile.write(out)
+
     def do_POST(self):
         global next_id
         method = self.path.rsplit("/", 1)[-1]
