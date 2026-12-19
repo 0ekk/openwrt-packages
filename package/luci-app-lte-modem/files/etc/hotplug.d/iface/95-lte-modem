@@ -1,0 +1,16 @@
+#!/bin/sh
+# WAN notices for the Telegram bot of luci-app-lte-modem, one file per event; the bot sends and removes them.
+
+case "$ACTION" in
+ifup) state=up ;;
+ifdown) state=down ;;
+*) exit 0 ;;
+esac
+[ "$(uci -q get lte-modem.telegram.enabled)" = 1 ] && [ "$(uci -q get lte-modem.telegram.notify_wan)" != 0 ] || exit 0
+wan=$(uci -q get lte-modem.telegram.wan_interface) || wan=wan
+lte=$(uci -q get lte-modem.modem.interface) || lte=wwan
+[ "$INTERFACE" = "$wan" ] || [ "$INTERFACE" = "$lte" ] || exit 0
+
+umask 077
+mkdir -p /tmp/lte-modem/outbox
+echo "$(date '+%F %T %Z') $INTERFACE $state" > "/tmp/lte-modem/outbox/$(date +%s).$$"

@@ -1,0 +1,13 @@
+#!/bin/sh
+# Stand-in for uqmi -s in the lab: operating mode from /tmp/fake-modem/mode (fake-sms_tool's AT+CFUN sets it),
+# fixed signal and serving system.
+S=/tmp/fake-modem
+mode=$(cat $S/mode 2>/dev/null || echo online)
+while [ $# -gt 0 ]; do
+	case "$1" in
+	--get-device-operating-mode) echo "\"$mode\"" ;;
+	--get-signal-info) echo '{"type":"lte","rssi":-68,"rsrq":-11,"rsrp":-97,"snr":9.6000000000000014}' ;;
+	--get-serving-system) echo '{"registration":"registered","radio_interface":["lte"],"plmn_mcc":1,"plmn_mnc":1,"plmn_description":"Test","roaming":false}' ;;
+	esac
+	shift
+done

@@ -1,0 +1,13 @@
+
+config modem 'modem'
+	option device '/dev/cdc-wdm0'
+	option at_port '/dev/ttyUSB2'
+	option interface 'wwan'
+	list storage 'ME'
+	list storage 'SM'
+
+config telegram 'telegram'
+	option enabled '0'
+	option sms_interval '30'
+	option notify_wan '1'
+	option wan_interface 'wan'

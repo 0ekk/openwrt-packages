@@ -1,0 +1,15 @@
+// ubus object lte-modem for the LuCI pages; the work is done in /usr/share/ucode/lte-modem.uc.
+'use strict';
+
+import * as lm from 'lte-modem';
+
+return {
+	'lte-modem': {
+		status: { call: () => lm.status() },
+		sms_list: { call: () => lm.sms_list() },
+		sms_send: { args: { number: '', text: '' }, call: req => lm.sms_send(req.args.number, req.args.text) },
+		sms_delete: { args: { id: '' }, call: req => lm.sms_delete(req.args.id) },
+		set_mode: { args: { airplane: false }, call: req => lm.set_mode(req.args.airplane) },
+		at: { args: { command: '' }, call: req => lm.at(req.args.command) },
+	}
+};

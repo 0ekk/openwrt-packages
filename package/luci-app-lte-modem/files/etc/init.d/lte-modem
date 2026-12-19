@@ -1,0 +1,29 @@
+#!/bin/sh /etc/rc.common
+# Telegram bot of luci-app-lte-modem.
+
+START=99
+USE_PROCD=1
+
+start_service() {
+	local enabled token
+	config_load lte-modem
+	config_get_bool enabled telegram enabled 0
+	config_get token telegram token
+	[ "$enabled" = 1 ] || return 0
+	if [ -z "$token" ]; then
+		logger -t lte-modem "Telegram bot enabled without a bot token: not started"
+		return 0
+	fi
+
+	procd_open_instance bot
+	procd_set_param command /usr/bin/ucode /usr/share/lte-modem/bot.uc
+	# The bot reads its settings once: a changed file restarts it.
+	procd_set_param file /etc/config/lte-modem
+	procd_set_param respawn
+	procd_set_param stderr 1
+	procd_close_instance
+}
+
+service_triggers() {
+	procd_add_reload_trigger lte-modem
+}

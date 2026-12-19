@@ -1,0 +1,28 @@
+{
+	"admin/network/lte-modem": {
+		"title": "LTE Modem",
+		"order": 60,
+		"action": { "type": "firstchild" },
+		"depends": { "acl": [ "luci-app-lte-modem" ] }
+	},
+	"admin/network/lte-modem/status": {
+		"title": "Status",
+		"order": 10,
+		"action": { "type": "view", "path": "lte-modem/status" }
+	},
+	"admin/network/lte-modem/sms": {
+		"title": "SMS",
+		"order": 20,
+		"action": { "type": "view", "path": "lte-modem/sms" }
+	},
+	"admin/network/lte-modem/at": {
+		"title": "AT Commands",
+		"order": 30,
+		"action": { "type": "view", "path": "lte-modem/at" }
+	},
+	"admin/network/lte-modem/settings": {
+		"title": "Settings",
+		"order": 40,
+		"action": { "type": "view", "path": "lte-modem/settings" }
+	}
+}
