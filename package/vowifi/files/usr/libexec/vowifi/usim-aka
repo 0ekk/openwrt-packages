@@ -1,0 +1,14 @@
+#!/usr/bin/ucode
+// AKA on the USIM of the LTE modem for the vowifi charon plugin: RAND and AUTN in hex as arguments;
+// prints "RES CK IK" or "AUTS x" in hex, or fails.
+import { sim_aka } from 'lte-modem';
+
+const r = sim_aka(ARGV[0], ARGV[1]);
+if (r.res)
+	print(r.res, ' ', r.ck, ' ', r.ik, '\n');
+else if (r.auts)
+	print('AUTS ', r.auts, '\n');
+else {
+	warn('usim-aka: ', r.error, '\n');
+	exit(1);
+}

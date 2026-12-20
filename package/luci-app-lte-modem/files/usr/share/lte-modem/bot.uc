@@ -78,6 +78,16 @@ function fmt_sms(m) {
 	return m.timestamp + ' from ' + m.sender + ' [' + m.id + ']' + (m.complete ? '' : ' (incomplete)') + '\n' + m.text;
 }
 
+function fmt_vowifi(v) {
+	if (!v.installed)
+		return 'VoWiFi: not installed';
+	if (!v.enabled)
+		return 'VoWiFi: off';
+	const ims = v.ims ?? {};
+	return 'VoWiFi: tunnel ' + v.state + (v.epdg ? ' (ePDG ' + v.epdg + ')' : '') + ', IMS ' + (ims.state ?? '?') +
+		(length(ims.uris ?? []) ? ' as ' + join(', ', ims.uris) : '') + (ims.error ? ' (' + ims.error + ')' : '');
+}
+
 function fmt_status(s) {
 	const sig = s.signal ?? {}, sv = s.serving ?? {}, i = s.interface;
 	const v = (x, unit) => x == null ? '?' : (type(x) == 'double' ? sprintf('%.1f', x) : x) + ' ' + unit;
@@ -88,6 +98,7 @@ function fmt_status(s) {
 		'Signal: RSRP ' + v(sig.rsrp, 'dBm') + ', RSRQ ' + v(sig.rsrq, 'dB') + ', SINR ' + v(sig.snr, 'dB') + ', RSSI ' + v(sig.rssi, 'dBm'),
 		i.name + ': ' + (i.up ? 'up' + (i.ipv4 ? ', ' + i.ipv4 : '') : 'down'),
 		'Default route: ' + (s.default_route ?? 'none'),
+		...(s.vowifi?.installed ? [ fmt_vowifi(s.vowifi) ] : []),
 	]);
 }
 
@@ -108,6 +119,7 @@ const COMMANDS = [
 	[ 'send', '<number> <text> Send an SMS' ],
 	[ 'del', '<id> Delete a message' ],
 	[ 'airplane', 'on|off Airplane mode' ],
+	[ 'vowifi', '[on|off] Wi-Fi calling (VoWiFi) or its state' ],
 ];
 const HELP = join('\n', map(COMMANDS, c => '/' + c[0] + ' ' + c[1]));
 
@@ -146,7 +158,8 @@ function handle(msg) {
 		if (!a)
 			return say(chat, 'Usage: /send <number> <text>');
 		r = lm.sms_send(a[1], a[2]);
-		return say(chat, r.error ? 'Not sent: ' + r.error : 'Sent to ' + a[1] + ' (' + r.parts + ' part(s))');
+		return say(chat, r.error ? 'Not sent: ' + r.error : 'Sent to ' + a[1] + ' (' + r.parts + ' part(s)' +
+			(r.via == 'ims' ? ', over VoWiFi' : '') + ')');
 	case 'del':
 		r = lm.sms_delete(arg);
 		return say(chat, r.error ? 'Error: ' + r.error : 'Deleted ' + arg);
@@ -155,6 +168,11 @@ function handle(msg) {
 			return say(chat, 'Usage: /airplane on|off');
 		r = lm.set_mode(arg == 'on');
 		return say(chat, r.error ? 'Error: ' + r.error : 'Mode: ' + r.mode);
+	case 'vowifi':
+		if (arg && arg != 'on' && arg != 'off')
+			return say(chat, 'Usage: /vowifi [on|off]');
+		r = arg ? lm.set_vowifi(arg == 'on') : lm.vowifi();
+		return say(chat, r.error ? 'Error: ' + r.error : fmt_vowifi(r));
 	default:
 		return say(chat, HELP);
 	}

@@ -1,0 +1,57 @@
+#!/bin/sh /etc/rc.common
+# VoWiFi tunnel (docs/plans/2026-12-19-vowifi.md): the charon of this package and vowifid. Only packets from the
+# tunnel's own addresses are routed into the xfrm interface; nothing else on the router changes.
+
+START=95
+STOP=10
+USE_PROCD=1
+
+IF=vowifi0
+ID=118
+NFT=/usr/share/nftables.d/chain-pre/input/30-vowifi.nft
+
+cleanup() {
+	for v in -4 -6; do
+		while ip $v rule del table $ID 2>/dev/null; do :; done
+	done
+	ip link del $IF 2>/dev/null
+	# sec-agree SAs and policies of vowifid (charon's are tunnel mode)
+	ucode -e "import { cleanup } from 'vowifi.ims'; cleanup();" 2>/dev/null
+	rm -f /var/run/vowifi/tunnel.json /var/run/vowifi/status.json
+}
+
+start_service() {
+	config_load vowifi
+	config_get_bool enabled main enabled 0
+	if [ "$enabled" != 1 ]; then
+		cleanup
+		return 0
+	fi
+	mkdir -p /var/run/vowifi
+	ip link add $IF type xfrm if_id $ID 2>/dev/null
+	ip link set $IF up
+	# the rules of $NFT, until fw4 next reads that file
+	nft list chain inet fw4 input 2>/dev/null | grep -q "\"$IF\"" ||
+		grep -v '^#' $NFT | while read -r rule; do nft insert rule inet fw4 input $rule; done
+
+	procd_open_instance charon
+	procd_set_param command /usr/lib/vowifi/charon
+	procd_set_param respawn
+	procd_close_instance
+
+	procd_open_instance vowifid
+	procd_set_param command /usr/libexec/vowifi/vowifid
+	# reads its settings once: a changed file restarts it
+	procd_set_param file /etc/config/vowifi
+	procd_set_param respawn
+	procd_set_param stderr 1
+	procd_close_instance
+}
+
+service_stopped() {
+	cleanup
+}
+
+service_triggers() {
+	procd_add_reload_trigger vowifi
+}

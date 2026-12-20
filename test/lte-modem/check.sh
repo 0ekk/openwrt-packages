@@ -1,72 +1,22 @@
 # luci-app-lte-modem assertions, sourced by `test/lab.sh check` (vm, ok, fail, D and TOP come from lab.sh).
-# The lab has no modem: fake uqmi and sms_tool scripts, and a Telegram API stub at 203.0.113.1:8081 in the
-# "internet" namespace, reached through PPPoE like the real API.
+# The lab has no modem: fake uqmi and sms_tool scripts, and the Telegram API stub of lib.sh.
 LM=$TOP/test/lte-modem
-TG=$D/tg
-rm -rf "$TG"
-mkdir -p "$TG"
-ip netns exec fcl-wan python3 -I "$LM/telegram_stub.py" 203.0.113.1 8081 "$TG" > "$TG/stub.log" 2>&1 &
-LM_STUB=$!
-trap 'kill $LM_STUB 2>/dev/null' EXIT
-
-# lm_wait SECONDS CONDITION: true once CONDITION (eval) holds
-lm_wait() {
-	lm_end=$(($(date +%s) + $1))
-	until eval "$2"; do
-		[ "$(date +%s)" -lt "$lm_end" ] || return 1
-		sleep 1
-	done
-}
-
-# lm_sent CHAT: what the bot sent to CHAT, one JSON string per message
-lm_sent() {
-	sed -n 's/^sendMessage //p' "$TG/calls" 2> /dev/null | jq -c --arg c "$1" 'select(.chat_id == $c) | .text'
-}
-
-lm_ask() { # CHAT TEXT
-	jq -nc --arg c "$1" --arg t "$2" '{chat: {id: ($c | tonumber)}, text: $t}' > "$TG/updates.new"
-	mv "$TG/updates.new" "$TG/updates"
-}
-
-lm_reply() { # CHAT TEXT PATTERN: the answer to TEXT matches PATTERN (grep -E)
-	lm_chat=$1
-	lm_n=$(lm_sent "$1" | wc -l)
-	lm_ask "$1" "$2"
-	lm_wait 30 '[ "$(lm_sent "$lm_chat" | wc -l)" -gt "$lm_n" ]' || fail "$2: no answer"
-	lm_sent "$1" | tail -n 1 | grep -qE "$3" || fail "$2: unexpected answer $(lm_sent "$1" | tail -n 1)"
-}
-
+. "$LM/lib.sh"
 lm_msg() { # STORAGE INDEX JSON: a message in the fake modem, JSON without its leading {"index":N,
 	echo "$3" | vm "mkdir -p /tmp/fake-modem/$1 && cat > /tmp/fake-modem/$1/$2"
 }
-
-# lm_apply: the event LuCI sends after saving lte-modem (reload_config only fires when the file differs from its last run)
-lm_apply() {
-	vm 'uci commit lte-modem && ubus call service event "{\"type\":\"config.change\",\"data\":{\"package\":\"lte-modem\"}}"'
-}
-
-lm_ubus() { # METHOD JSON
-	vm "ubus call lte-modem $1 '$2'"
-}
-
-lm_wait 10 'ip netns exec fcl-wan ss -ltnH | grep -q 203.0.113.1:8081' || fail "Telegram stub not listening ($(cat "$TG/stub.log"))"
 vm 'cat > /usr/bin/fake-uqmi && chmod 755 /usr/bin/fake-uqmi' < "$LM/fake-uqmi"
 vm 'cat > /usr/bin/fake-sms_tool && chmod 755 /usr/bin/fake-sms_tool' < "$LM/fake-sms_tool"
-vm '/etc/init.d/lte-modem stop 2> /dev/null; rm -rf /tmp/fake-modem /tmp/lte-modem /etc/lte-modem.pushed'
+# lte-modem lists the SMS that vowifi received too: none from a vowifi check here
+vm '/etc/init.d/lte-modem stop 2> /dev/null; rm -rf /tmp/fake-modem /tmp/lte-modem /etc/lte-modem.pushed /etc/vowifi/inbox/*'
 lm_msg ME 0 '"sender":"12345","timestamp":"2026-12-18 15:57:21","content":"old"}'
 lm_msg ME 1 '"sender":"10086","timestamp":"2026-12-19 08:00:00","reference":7,"part":2,"total":2,"content":"world"}'
 lm_msg ME 2 '"sender":"10086","timestamp":"2026-12-19 08:00:00","reference":7,"part":1,"total":2,"content":"hello "}'
 lm_msg SM 0 '"sender":"+8613800000000","timestamp":"2026-12-19 09:00:00","content":"\u4f60\u597d"}'
-vm 'uci -q delete lte-modem.telegram.chat_id; uci batch' << 'EOF'
+vm 'uci batch' << 'EOF'
 set lte-modem.modem.uqmi=/usr/bin/fake-uqmi
 set lte-modem.modem.sms_tool=/usr/bin/fake-sms_tool
 set lte-modem.modem.at_port=/tmp/fake-modem/no-tty
-set lte-modem.telegram.api=http://203.0.113.1:8081
-set lte-modem.modem.ip_url=http://203.0.113.1:8081/ip
-set lte-modem.telegram.token=123:abc
-add_list lte-modem.telegram.chat_id=42
-set lte-modem.telegram.sms_interval=10
-set lte-modem.telegram.enabled=0
 commit lte-modem
 EOF
 # Registers the reload trigger, as at boot; no bot while disabled.
@@ -119,6 +69,23 @@ echo "$p" | jq -e '.default_route != null and (.uplinks | length) == 2 and .upli
 	.uplinks[0].up and .uplinks[0].ipv4 != null and .uplinks[0].ipv4 == .uplinks[0].address and
 	.uplinks[1].interface == "wwan" and .uplinks[1].up == false' > /dev/null || fail "public_ip: $p"
 ok "public_ip: IPv4 asked through each uplink, LTE down"
+
+# USIM AKA over a logical channel, with the vector of 3GPP TS 35.208 test set 1.
+vm ': > /tmp/fake-modem/channels'
+p=$(vm 'cat > /tmp/aka-test.uc && ucode /tmp/aka-test.uc' << 'EOF'
+import * as lm from 'lte-modem';
+print(sprintf('%J\n', [ lm.sim_aka('23553cbe9637a89d218ae64dae47bf35', '55f328b43577b9b94a9ffac354dfafb3'),
+	lm.sim_aka('00000000000000000000000000000001', '00000000000000000000000000000000'),
+	lm.sim_aka('11111111111111111111111111111111', '22222222222222222222222222222222'),
+	lm.sim_aka('xyz', ''), lm.sim_identity() ]));
+EOF
+)
+echo "$p" | jq -e '.[0] == {res: "A54211D5E3BA50BF", ck: "B40BA9A3C58B2A05BBF0D987B21BF8CB", ik: "F769BCD751044604127672711C6D3441"} and
+	.[1] == {auts: "0102030405060708090A0B0C0D0E"} and .[2].error == "USIM status 9862" and (.[3].error | test("hex")) and
+	.[4] == {imsi: "001010123456789", mcc: "001", mnc: "01", imei: "490154203237518", smsc: "+15550000000"}' > /dev/null ||
+	fail "sim_aka: $p"
+[ "$(vm 'grep -c open /tmp/fake-modem/channels')" = "$(vm 'grep -c close /tmp/fake-modem/channels')" ] || fail "sim_aka: a channel left open"
+ok "sim_aka: RES/CK/IK, AUTS and errors over a logical channel, channels closed; sim_identity"
 
 vm 'uci set lte-modem.telegram.enabled=1'
 lm_apply
@@ -181,7 +148,7 @@ lm_tz=$(vm 'date +%Z')
 lm_sent 42 | grep -q "[0-9] $lm_tz wan up, default route now" || fail "bot: no time zone in the notice: $(lm_sent 42)"
 ok "bot: one wan down and one wan up notice, in order, with the time zone, sent once the WAN was back"
 
-lm_k=$(vm 'logread' | grep -c 'lte-modem::bot .* not stopped on SIGTERM')
+lm_k=$(vm 'logread' | grep -c 'lte-modem::bot .* not stopped on SIGTERM' || true)
 vm 'uci set lte-modem.telegram.token='
 lm_apply
 lm_wait 15 '! vm "ps w" | grep -q "[b]ot.uc"' || fail "bot: still running without a token"

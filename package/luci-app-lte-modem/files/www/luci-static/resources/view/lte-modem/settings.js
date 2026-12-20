@@ -9,7 +9,7 @@ return view.extend({
 		let s, o;
 
 		s = m.section(form.NamedSection, 'telegram', 'telegram', _('Telegram bot'),
-			_('Pushes new SMS and WAN changes and answers /status, /ip, /sms, /read, /send, /del and /airplane. Only the chats listed here get messages or answers.'));
+			_('Pushes new SMS and WAN changes and answers /status, /ip, /sms, /read, /send, /del, /airplane and /vowifi. Only the chats listed here get messages or answers.'));
 		s.option(form.Flag, 'enabled', _('Enable'));
 		o = s.option(form.Value, 'token', _('Bot token'), _('From @BotFather.'));
 		o.password = true;

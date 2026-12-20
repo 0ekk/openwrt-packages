@@ -1,0 +1,4 @@
+config vowifi 'main'
+	option enabled '0'
+	# ePDG address; default from the IMSI: epdg.epc.mnc<MNC>.mcc<MCC>.pub.3gppnetwork.org
+	#option epdg ''

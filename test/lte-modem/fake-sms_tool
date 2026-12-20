@@ -29,6 +29,24 @@ at)
 		rm $S/$mem/$n
 		echo "$mem:$n" >> $S/deleted
 		;;
+	# USIM: EF_DIR, EF_AD, IMSI, and AUTHENTICATE answering the RAND of 3GPP TS 35.208 test set 1 (and a
+	# sequence number failure for RAND 0...01, Milenage with $S/usim.uc if it is there); opened and closed
+	# channels are counted in $S/channels.
+	AT+CRSM=178,12032,1,4,0) echo '+CRSM: 144,0,"61124F10A0000000871002FF33FFFF89FFFFFFFF"' ;;
+	AT+CRSM=178,12032,*) echo '+CRSM: 106,131,""' ;;
+	AT+CRSM=176,28589,0,0,4) echo '+CRSM: 144,0,"00000002"' ;;
+	AT+CIMI) echo 001010123456789 ;;
+	AT+CGSN) echo 490154203237518 ;;
+	'AT+CSCA?') echo '+CSCA: "002B00310035003500350030003000300030003000300030",145' ;;
+	AT+CCHO=*) echo open >> $S/channels; echo '+CCHO: 1' ;;
+	AT+CCHC=1) echo close >> $S/channels ;;
+	AT+CGLA=1,*,\"0088008122*)
+		case "$2" in
+		*1023553CBE9637A89D218AE64DAE47BF3510*) echo '+CGLA: 4,"6135"' ;;
+		*1000000000000000000000000000000001*) echo '+CGLA: 36,"DC0E0102030405060708090A0B0C0D0E9000"' ;;
+		*) if [ -f $S/usim.uc ]; then ucode -L $S $S/usim.uc "$2"; else echo '+CGLA: 4,"9862"'; fi ;;
+		esac ;;
+	AT+CGLA=1,10,\"00C0000035\") echo '+CGLA: 110,"DB08A54211D5E3BA50BF10B40BA9A3C58B2A05BBF0D987B21BF8CB10F769BCD751044604127672711C6D3441089CE8B0F1E8E0A2D39000"' ;;
 	AT+CFUN=4) echo low_power > $S/mode ;;
 	AT+CFUN=1) echo online > $S/mode ;;
 	*) printf '%s\r\nOK\r\n' "$2" ;;

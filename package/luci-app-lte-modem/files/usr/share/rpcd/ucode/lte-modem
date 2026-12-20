@@ -10,6 +10,7 @@ return {
 		sms_send: { args: { number: '', text: '' }, call: req => lm.sms_send(req.args.number, req.args.text) },
 		sms_delete: { args: { id: '' }, call: req => lm.sms_delete(req.args.id) },
 		set_mode: { args: { airplane: false }, call: req => lm.set_mode(req.args.airplane) },
+		set_vowifi: { args: { enabled: false }, call: req => lm.set_vowifi(req.args.enabled) },
 		at: { args: { command: '' }, call: req => lm.at(req.args.command) },
 	}
 };

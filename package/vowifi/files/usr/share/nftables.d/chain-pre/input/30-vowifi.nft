@@ -1,0 +1,5 @@
+# VoWiFi (docs/plans/2026-12-19-vowifi.md): requests from the IMS (SMS) to the SIP ports of vowifid, and the ESP of
+# sec-agree, through the tunnel. Only the carrier's IMS reaches the tunnel's own addresses this way. The init script
+# inserts these lines into the running ruleset until fw4 reads this file.
+iifname "vowifi0" meta l4proto esp accept
+iifname "vowifi0" udp dport 50600-50699 accept

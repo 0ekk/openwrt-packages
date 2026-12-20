@@ -13,7 +13,8 @@ index with the install commands for every feed).
 | `luci-app-iptv-channels` | Scheduled M3U, Sichuan export and XMLTV import. This fork needs an independent source. [Read before upgrading](docs/iptv.md#upgrading-and-rolling-back) if you use device login. |
 | `stuntman-client` | STUN client for the NAT check of `luci-app-natmapt` |
 | `pppoe-watchdog` | Re-dials the WAN after 3 minutes without an IPv4 address, then reboots the router, at most 3 times in a row and never while another default route (such as an LTE backup) is up. Settings in `/etc/config/pppoe-watchdog`, log tag `pppoe-watchdog` |
-| `luci-app-lte-modem` | QMI LTE modem such as the Quectel EC20 under Network → LTE Modem: signal, SMS in and out (UCS-2, multipart), airplane mode, AT commands, and a Telegram bot for SMS, WAN changes and the public IP. Settings in `/etc/config/lte-modem`, log lines start with `lte-modem:` |
+| `luci-app-lte-modem` | QMI LTE modem such as the Quectel EC20 under Network → LTE Modem: signal, SMS in and out (UCS-2, multipart), airplane mode, AT commands, and a Telegram bot for SMS, WAN changes and the public IP. With `vowifi` installed also its switch, state and SMS. Settings in `/etc/config/lte-modem`, log lines start with `lte-modem:` |
+| `vowifi` | Wi-Fi calling tunnel (IKEv2 to the carrier's ePDG, EAP-AKA by the SIM in the LTE modem of `luci-app-lte-modem`): strongSwan under `/usr/lib/vowifi`, only the tunnel's own addresses routed into `vowifi0`; IMS registration and SMS over IP in `vowifid`. Not yet tried with a carrier: [docs/plans/2026-12-19-vowifi.md](docs/plans/2026-12-19-vowifi.md). Settings in `/etc/config/vowifi` |
 | `kubelet`, `kubeadm`, `kubectl`, `crictl` | Kubernetes node tools, static, new patch releases are packaged automatically. [Read before installing](docs/kubernetes.md): pin the minor version |
 | `luci-app-openclash` | [OpenClash](https://github.com/vernesong/OpenClash) release file, published unchanged |
 

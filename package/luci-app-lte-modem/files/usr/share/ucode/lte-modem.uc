@@ -4,11 +4,13 @@
 // AT port take each other's answers.
 'use strict';
 
-import { open, popen, readfile, writefile, unlink, mkdir } from 'fs';
+import { open, popen, readfile, writefile, unlink, mkdir, rename, lsdir, access } from 'fs';
 import { cursor } from 'uci';
 import { connect } from 'ubus';
 
 const RUN = '/tmp/lte-modem';
+// package vowifi (docs/plans/2026-12-19-vowifi.md), when installed: the state and SMS files of its vowifid
+const VW = '/var/run/vowifi', VW_INBOX = '/etc/vowifi/inbox';
 
 function list(v) {
 	return type(v) == 'array' ? v : (v ? [ v ] : []);
@@ -119,6 +121,59 @@ function mode(v) {
 		'mode_only_low_power' ], v) >= 0;
 }
 
+// VoWiFi: { installed, enabled, state (tunnel: off, connecting, up, no-sim), epdg, ip, ims: { state, uris, error } }
+function vowifi() {
+	if (!access('/etc/init.d/vowifi'))
+		return { installed: false };
+	const s = parse(readfile(VW + '/status.json') ?? '') ?? {};
+	const on = cursor().get('vowifi', 'main', 'enabled') == '1';
+	return { installed: true, enabled: on, state: on ? s.state ?? 'starting' : 'off', epdg: s.epdg, ip: s.ip ?? [],
+		ims: on ? s.ims ?? {} : {} };
+}
+
+function set_vowifi(on) {
+	if (!access('/etc/init.d/vowifi'))
+		return { error: 'the vowifi package is not installed' };
+	const c = cursor();
+	c.set('vowifi', 'main', 'enabled', on ? '1' : '0');
+	c.commit('vowifi');
+	// not reload_config: it misses the first change of a file it has no checksum of yet
+	system('/etc/init.d/vowifi reload >/dev/null 2>&1');
+	return vowifi();
+}
+
+// SMS received over VoWiFi, as parts of storage IMS with the local time of the SMS centre's time stamp
+function ims_parts() {
+	let ps = [];
+	for (let f in lsdir(VW_INBOX) ?? []) {
+		const n = match(f, /^([0-9]+-[0-9]+)\.json$/)?.[1], j = n ? parse(readfile(VW_INBOX + '/' + f) ?? '') : null;
+		if (!j)
+			continue;
+		const t = localtime(j.epoch ?? j.received);
+		push(ps, { storage: 'IMS', index: n, sender: j.from ?? '?', reference: j.concat?.ref, part: j.concat?.part ?? 1,
+			total: j.concat?.parts ?? 1, content: j.text, timestamp: sprintf('%04d-%02d-%02d %02d:%02d:%02d', t.year, t.mon,
+				t.mday, t.hour, t.min, t.sec) });
+	}
+	return ps;
+}
+
+// An SMS through vowifid (outbox/sent files); it answers within a few seconds once the SMS centre does. At most 15 s, under
+// the 20 s RPC timeout of LuCI; vowifid itself gives the SMS centre 60 s, so a late result stays in sent/ unread.
+function ims_send(number, text, parts) {
+	const name = sprintf('%d-%s.json', time(), hexenc(readfile('/dev/urandom', 4)));
+	writefile(VW + '/outbox/' + name + '.tmp', sprintf('%J', { to: number, text }));
+	rename(VW + '/outbox/' + name + '.tmp', VW + '/outbox/' + name);
+	for (let i = 0; i < 30; i++) {
+		sleep(500);
+		const r = parse(readfile(VW + '/sent/' + name) ?? '');
+		if (r) {
+			unlink(VW + '/sent/' + name);
+			return r.state == 'sent' ? { ok: true, parts, via: 'ims' } : { error: r.error ?? 'not sent' };
+		}
+	}
+	return { error: 'no answer from the SMS centre within 15 s' };
+}
+
 function status() {
 	const c = conf();
 	let q, nw;
@@ -139,10 +194,11 @@ function status() {
 		channel: m ? +m[4] : null,
 		interface: { name: c.iface, up: i?.up ?? false, ipv4: ipv4(c.iface) },
 		default_route: default_route(),
+		vowifi: vowifi(),
 	};
 }
 
-// Messages of all storages, newest first; multipart messages joined. id lists the parts as STORAGE:INDEX.
+// Messages of all storages and of VoWiFi, newest first; multipart messages joined. id lists the parts as STORAGE:INDEX.
 function sms_list() {
 	const c = conf();
 	let parts = [], err;
@@ -163,6 +219,7 @@ function sms_list() {
 	});
 	if (err)
 		return { error: err };
+	push(parts, ...ims_parts());
 
 	let groups = {}, msgs = [];
 	for (let p in parts) {
@@ -186,10 +243,17 @@ function sms_list() {
 
 function sms_delete(id) {
 	const c = conf();
-	const ids = split(id ?? '', ',');
-	for (let i in ids)
-		if (!match(i, /^[A-Z]{2}:[0-9]+$/) || index(c.storage, substr(i, 0, 2)) < 0)
+	let ids = [], ims = [];
+	for (let i in split(id ?? '', ','))
+		if (match(i, /^IMS:[0-9]+-[0-9]+$/))
+			push(ims, i);
+		else if (match(i, /^[A-Z]{2}:[0-9]+$/) && index(c.storage, substr(i, 0, 2)) >= 0)
+			push(ids, i);
+		else
 			return { error: 'invalid message id: ' + i };
+	for (let i in ims)
+		if (!unlink(VW_INBOX + '/' + substr(i, 4) + '.json'))
+			return { error: i + ': no such message' };
 
 	// Not sms_tool delete: it ignores -s and deletes in whatever storage the last command selected.
 	let err;
@@ -320,6 +384,9 @@ function sms_send(number, text) {
 	const pdus = sms_pdus(number, text ?? '', time());
 	if (!pdus)
 		return { error: 'the text must have 1 to 670 characters' };
+	// over VoWiFi while it is registered: the SIM may have no mobile network then
+	if (vowifi().ims?.state == 'registered')
+		return ims_send(number, text, length(pdus));
 	const err = locked(() => cmgs(c.at_port, pdus));
 	return err ? { error: err } : { ok: true, parts: length(pdus) };
 }
@@ -348,6 +415,87 @@ function at(command) {
 		return { error: 'one line starting with AT' };
 	const r = locked(() => at_tool(c, [ '-D', 'at', command ]));
 	return { output: r.out, rc: r.rc };
+}
+
+// USIM access for VoWiFi (EAP-AKA towards the ePDG, IMS AKA), see docs/plans/2026-12-19-vowifi.md. A logical channel
+// (27.007 +CCHO/+CGLA/+CCHC) leaves the modem's own session on the basic channel alone. Not exposed over ubus: an AKA
+// oracle must stay on the router.
+function at_val(c, cmd, re) {
+	return match(at_tool(c, [ 'at', cmd ]).out, re)?.[1];
+}
+
+// AID of the USIM application from EF_DIR (2F00): record "61 L 4F L <AID> ...".
+function usim_aid(c) {
+	for (let i = 1; i <= 4; i++) {
+		const m = match(at_val(c, 'AT+CRSM=178,12032,' + i + ',4,0', /\+CRSM: *144,0,"([0-9A-F]*)"/) ?? '',
+			/^61[0-9A-F]{2}4F([0-9A-F]{2})([0-9A-F]+)$/);
+		const aid = m ? substr(m[2], 0, hex(m[1]) * 2) : '';
+		if (index(aid, 'A0000000871002') == 0)
+			return aid;
+	}
+	return null;
+}
+
+function apdu(c, ch, cmd) {
+	return at_val(c, 'AT+CGLA=' + ch + ',' + length(cmd) + ',"' + cmd + '"', /\+CGLA: *[0-9]+,"([0-9A-F]*)"/);
+}
+
+// AUTHENTICATE answer (TS 31.102 7.1.2): "DB L RES L CK L IK [L Kc]" or "DC L AUTS", then the status word.
+function aka_result(r) {
+	if (length(r ?? '') < 4)
+		return { error: 'no answer from the USIM' };
+	const sw = substr(r, length(r) - 4), d = substr(r, 0, length(r) - 4);
+	if (sw != '9000')
+		return { error: 'USIM status ' + sw };
+	let f = [];
+	for (let p = 2; p + 2 <= length(d);) {
+		const n = hex(substr(d, p, 2)) * 2;
+		push(f, substr(d, p + 2, n));
+		p += 2 + n;
+	}
+	if (substr(d, 0, 2) == 'DB' && length(f) >= 3)
+		return { res: f[0], ck: f[1], ik: f[2] };
+	if (substr(d, 0, 2) == 'DC' && length(f) >= 1)
+		return { auts: f[0] };
+	return { error: 'unexpected USIM answer' };
+}
+
+// 3G AKA on the USIM: RES, CK and IK, or AUTS after a sequence number failure.
+function sim_aka(rand, autn) {
+	rand = uc(rand ?? '');
+	autn = uc(autn ?? '');
+	if (!match(rand, /^[0-9A-F]{32}$/) || !match(autn, /^[0-9A-F]{32}$/))
+		return { error: 'RAND and AUTN: 16 bytes in hex' };
+	const c = conf();
+	return locked(() => {
+		const aid = usim_aid(c);
+		if (!aid)
+			return { error: 'no USIM application' };
+		const ch = at_val(c, 'AT+CCHO="' + aid + '"', /\+CCHO: *([0-9]+)/);
+		if (!ch)
+			return { error: 'cannot open a channel to the USIM' };
+		let r = apdu(c, ch, '0088008122' + '10' + rand + '10' + autn);
+		if (match(r ?? '', /^61[0-9A-F]{2}$/))
+			r = apdu(c, ch, '00C00000' + substr(r, 2));
+		at_tool(c, [ 'at', 'AT+CCHC=' + ch ]);
+		return aka_result(r);
+	});
+}
+
+// IMSI with MCC and MNC; the MNC length is in EF_AD (6FAD) byte 4.
+function sim_identity() {
+	const c = conf();
+	return locked(() => {
+		const imsi = match(at_tool(c, [ 'at', 'AT+CIMI' ]).out, /([0-9]{6,15})/)?.[1];
+		const ad = at_val(c, 'AT+CRSM=176,28589,0,0,4', /\+CRSM: *144,0,"[0-9A-F]{6}([0-9A-F]{2})"/);
+		const n = ad && (hex(ad) & 15) == 3 ? 3 : 2;
+		const imei = match(at_tool(c, [ 'at', 'AT+CGSN' ]).out, /([0-9]{15})/)?.[1];
+		// the SMS centre; hex UCS-2 when the modem's character set is UCS2
+		let smsc = match(at_tool(c, [ 'at', 'AT+CSCA?' ]).out, /\+CSCA: *"([0-9A-F+]+)"/)?.[1];
+		if (match(smsc ?? '', /^(00[0-9A-F]{2})+$/))
+			smsc = replace(smsc, /00([0-9A-F]{2})/g, (m, h) => chr(hex(h)));
+		return imsi ? { imsi, mcc: substr(imsi, 0, 3), mnc: substr(imsi, 3, n), imei, smsc } : { error: 'no IMSI' };
+	});
 }
 
 // Public addresses of the WAN and the LTE uplink. IPv4 as the internet sees it, asked through the uplink's device
@@ -382,4 +530,5 @@ function public_ip() {
 	return r;
 }
 
-export { conf, default_route, status, sms_list, sms_delete, sms_pdus, sms_send, set_mode, at, public_ip };
+export { conf, default_route, status, vowifi, set_vowifi, sms_list, sms_delete, sms_pdus, sms_send, set_mode, at, public_ip,
+	sim_aka, sim_identity };

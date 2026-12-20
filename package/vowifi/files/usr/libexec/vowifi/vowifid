@@ -1,0 +1,263 @@
+#!/usr/bin/ucode
+// VoWiFi daemon (docs/plans/2026-12-19-vowifi.md): writes the swanctl connection for the SIM in the LTE modem,
+// loads it into the vowifi charon, keeps it up, routes the tunnel's own addresses (and only them) into the xfrm
+// interface, registers with the IMS through the tunnel, and sends and receives SMS over it. Its state for LuCI and the
+// bot: /var/run/vowifi/status.json; SMS: /etc/vowifi/inbox, and outbox/ and sent/ next to status.json.
+import { sim_identity, sim_aka, sms_pdus } from 'lte-modem';
+import { readfile, writefile, popen, rename, lsdir, unlink, mkdir } from 'fs';
+import { cursor } from 'uci';
+import * as socket from 'socket';
+import * as ims from 'vowifi.ims';
+import * as sms from 'vowifi.sms';
+
+const RUN = '/var/run/vowifi', INBOX = '/etc/vowifi/inbox', SWANCTL = '/usr/lib/vowifi/swanctl', IF = 'vowifi0', ID = '118';
+
+function out(cmd) {
+	const p = popen(cmd);
+	const r = p?.read('all') ?? '';
+	p?.close();
+	return r;
+}
+
+function save(path, v) {
+	writefile(path + '.tmp', sprintf('%J\n', v));
+	rename(path + '.tmp', path);
+}
+
+// Rules "from <tunnel address> lookup 118" and a default route into the xfrm interface in table 118.
+function route(ips, add) {
+	for (let ip in ips) {
+		const v = index(ip, ':') >= 0 ? '-6' : '-4';
+		system([ 'ip', v, 'rule', add ? 'add' : 'del', 'from', ip, 'lookup', ID, 'priority', ID ]);
+		if (add)
+			system([ 'ip', v, 'route', 'replace', 'default', 'dev', IF, 'table', ID ]);
+	}
+}
+
+// The tunnel address and P-CSCF for SIP: IPv6 when both have it
+function ims_target(t) {
+	for (let v6 in [ true, false ]) {
+		const fam = l => filter(l ?? [], a => (index(a, ':') >= 0) == v6)[0];
+		if (fam(t?.ip) && fam(t?.pcscf))
+			return [ fam(t.ip), fam(t.pcscf) ];
+	}
+	return null;
+}
+
+function tunnel() {
+	try {
+		return json(readfile(RUN + '/tunnel.json') ?? 'null');
+	}
+	catch (e) {
+		return null;
+	}
+}
+
+// 3GPP TS 24.302: IKEv2 with EAP-AKA, the APN (IDr) is added by the vowifi charon plugin; the ePDG proves itself
+// with a certificate from a CA in /etc/vowifi/swanctl/x509ca. Only packets routed into the xfrm interface
+// (CHILD_SA if_id) enter the tunnel.
+function connection(nai, epdg) {
+	return sprintf(`connections {
+	vowifi {
+		remote_addrs = %s
+		vips = 0.0.0.0, ::
+		keyingtries = 0
+		dpd_delay = 120s
+		proposals = aes128-aes256-sha256-sha1-modp2048-modp1024, default
+		local {
+			auth = eap-aka
+			id = %s
+		}
+		remote {
+			auth = pubkey
+		}
+		children {
+			ims {
+				remote_ts = 0.0.0.0/0, ::/0
+				esp_proposals = aes128gcm16-aes256gcm16, aes128-aes256-sha256-sha1, default
+				if_id_in = %s
+				if_id_out = %s
+				start_action = start
+				dpd_action = restart
+				close_action = start
+			}
+		}
+	}
+}
+`, epdg, nai, ID, ID);
+}
+
+const c = cursor().get_all('vowifi', 'main') ?? {};
+let id;
+while (!(id = sim_identity()).imsi) {
+	save(RUN + '/status.json', { state: 'no-sim', error: id.error });
+	sleep(30000);
+}
+const mnc = length(id.mnc) == 2 ? '0' + id.mnc : id.mnc;
+const nai = sprintf('0%s@nai.epc.mnc%s.mcc%s.3gppnetwork.org', id.imsi, mnc, id.mcc);
+const epdg = c.epdg || sprintf('epdg.epc.mnc%s.mcc%s.pub.3gppnetwork.org', mnc, id.mcc);
+
+writefile(RUN + '/swanctl.conf', connection(nai, epdg));
+
+const idn = ims.identity(id);
+// TS 24.341: MO SMS go to the SMS centre of the SIM
+const smsc_uri = id.smsc ? sprintf('sip:%s@%s;user=phone', id.smsc, idn.domain) : null;
+let applied = [], tried = time(), t = null, hk = 0, reg = null, old = null, next_reg = 0, ims_error, announced, last;
+let mr = 0, mo = {}, received = 0;
+
+// The connection starts itself when it is loaded, after a DPD timeout and after a close by the ePDG; it is loaded
+// again whenever charon lacks it (charon restarted by procd); a failed authentication is retried every two minutes.
+function housekeeping() {
+	if (index(out(SWANCTL + ' --list-conns 2>/dev/null'), 'vowifi:') != 0) {
+		system(SWANCTL + ' --load-creds --noprompt 2>&1 | grep -v "^opening directory" >&2');
+		system([ SWANCTL, '--load-conns', '--file', RUN + '/swanctl.conf' ]);
+		tried = time();
+	}
+	const sas = out(SWANCTL + ' --list-sas --ike vowifi 2>/dev/null');
+	// a state file without an established IKE_SA is left over from a charon that was killed
+	t = index(sas, 'ESTABLISHED') >= 0 ? tunnel() : null;
+	const ips = t?.ip ?? [];
+	if (join(' ', ips) != join(' ', applied)) {
+		route(applied, false);
+		route(ips, true);
+		applied = ips;
+	}
+	if (!t && time() - tried >= 120 && !trim(sas)) {
+		tried = time();
+		system([ SWANCTL, '--initiate', '--child', 'ims', '--timeout', '60' ]);
+	}
+}
+
+// IMS registration over the tunnel: refreshed by a new registration before it expires (the old one is dropped once
+// the new one is through), retried a minute after a failure, started again when the tunnel addresses change.
+function registration() {
+	const target = ims_target(t);
+	if (reg && (!target || reg.local.addr != target[0] || reg.pcscf != target[1])) {
+		ims.stop(reg);
+		ims.stop(old);
+		reg = old = null;
+	}
+	if (!reg && target && time() >= next_reg)
+		reg = ims.register(idn, target[0], target[1], sim_aka);
+	else if (reg?.state == 'registered' && !old && time() >= reg.refresh_at) {
+		old = reg;
+		reg = ims.register(idn, target[0], target[1], sim_aka);
+	}
+	if (reg?.state == 'failed') {
+		warn('vowifid: IMS registration failed: ' + reg.error + '\n');
+		ims_error = reg.error;
+		ims.stop(reg);
+		reg = old;
+		old = null;
+		if (reg)
+			reg.refresh_at = time() + 60;
+		else
+			next_reg = time() + 60;
+	}
+	if (reg?.state == 'registered' && old) {
+		ims.stop(old);
+		old = null;
+	}
+	if (reg?.state == 'registered' && reg.registered_at != announced) {
+		announced = reg.registered_at;
+		ims_error = null;
+		warn(sprintf('vowifid: IMS registered for %d s\n', reg.expires));
+	}
+	return target;
+}
+
+// SMS (TS 24.341, RP layer TS 24.011). Received ones become INBOX/<time>-<n>.json: { from, text, time, epoch, smsc,
+// concat, received }; on flash, like the SMS in the modem, and kept by sysupgrade. lte-modem lists, pushes and
+// deletes them. To send one, put { to, text } in outbox/<name>.json; the result appears as sent/<name>.json:
+// { to, state: sent | failed, error }.
+function sms_done(job, error) {
+	if (job.done || (!error && ++job.acked < job.parts))
+		return;
+	job.done = true;
+	for (let k in keys(mo))
+		if (mo[k] == job)
+			delete mo[k];
+	save(RUN + '/sent/' + job.name, { to: job.to, state: error ? 'failed' : 'sent', error });
+	warn(sprintf('vowifid: SMS %s%s\n', error ? 'not sent: ' : 'sent', error ?? ''));
+}
+
+function sms_outbox() {
+	for (let f in lsdir(RUN + '/outbox') ?? []) {
+		if (!match(f, /\.json$/))
+			continue;
+		let m;
+		try {
+			m = json(readfile(RUN + '/outbox/' + f));
+		}
+		catch (e) {
+		}
+		unlink(RUN + '/outbox/' + f);
+		const pdus = m?.to ? sms_pdus(m.to, m.text ?? '', time()) : null;
+		const job = { name: f, to: m?.to, parts: length(pdus ?? []), acked: 0, at: time() };
+		if (reg?.state != 'registered' || !smsc_uri || !pdus) {
+			sms_done(job, reg?.state != 'registered' ? 'not registered' : !smsc_uri ? 'no SMS centre on the SIM' :
+				'no recipient or text too long');
+			continue;
+		}
+		for (let p in pdus) {
+			mr = (mr + 1) % 256;
+			mo[mr] = job;
+			ims.request(reg, 'MESSAGE', smsc_uri, [], 'application/vnd.3gpp.sms',
+				sms.rp_data(false, mr, id.smsc, hexdec(substr(p.pdu, 2))),
+				res => res?.status >= 200 && res.status < 300 || sms_done(job, res ? 'SIP ' + res.status : 'no answer'));
+		}
+	}
+	// the SMS centre answers with RP-ACK or RP-ERROR within a minute
+	for (let k in keys(mo))
+		if (time() - mo[k].at > 60)
+			sms_done(mo[k], 'no answer from the SMS centre');
+}
+
+function sms_in(r, m) {
+	const rp = sms.rp_parse(m.body);
+	if (!rp?.to_ms)
+		return warn('vowifid: malformed SMS\n');
+	if (rp.type != 'data')
+		return mo[rp.mr] && sms_done(mo[rp.mr], rp.type == 'ack' ? null : 'RP-ERROR cause ' + rp.cause);
+	const d = sms.tpdu_decode(rp.tpdu);
+	save(sprintf('%s/%d-%d.json', INBOX, time(), ++received), d && !d.submit ?
+		{ from: d.addr, text: d.text, time: d.time, epoch: d.epoch, smsc: rp.smsc, concat: d.concat, received: time() } :
+		{ text: '[undecodable ' + hexenc(rp.tpdu) + ']', smsc: rp.smsc, received: time() });
+	warn('vowifid: SMS received\n');
+	// RP-ACK to the SMS centre, the asserted identity of the MESSAGE (TS 24.341 5.3.2.4)
+	ims.request(r, 'MESSAGE', ims.uri_of(ims.header(m, 'p-asserted-identity') ?? ims.header(m, 'from')),
+		[ 'In-Reply-To: ' + ims.header(m, 'call-id') ], 'application/vnd.3gpp.sms', sms.rp_ack(false, rp.mr), () => null);
+}
+
+for (let d in [ INBOX, RUN + '/outbox', RUN + '/sent' ])
+	mkdir(d);
+ims.cleanup();
+while (true) {
+	if (time() - hk >= 5) {
+		hk = time();
+		housekeeping();
+	}
+	const target = registration();
+	const st = sprintf('%J\n', { state: t ? 'up' : 'connecting', epdg, ip: t?.ip ?? [], pcscf: t?.pcscf ?? [],
+		ims: { state: reg?.state ?? (target ? 'waiting' : 'down'), error: ims_error, uris: reg?.uris,
+			expires: reg?.expires } });
+	if (st != last) {
+		writefile(RUN + '/status.json.tmp', st);
+		rename(RUN + '/status.json.tmp', RUN + '/status.json');
+		last = st;
+	}
+	// fresh tuples every time: poll() writes the returned events into the ones it is given
+	let ss = [];
+	for (let r in [ reg, old ])
+		for (let s in r ? ims.socks(r) : [])
+			push(ss, [ s, socket.POLLIN, r ]);
+	for (let e in socket.poll(1000, ...ss)) {
+		const m = e[1] & socket.POLLIN ? ims.input(e[2], e[0]) : null;
+		if (m)
+			sms_in(e[2], m);
+	}
+	for (let r in [ reg, old ])
+		if (r)
+			ims.tick(r);
+	sms_outbox();
+}

@@ -6,7 +6,7 @@
 			"uci": [ "lte-modem" ]
 		},
 		"write": {
-			"ubus": { "lte-modem": [ "sms_send", "sms_delete", "set_mode", "at" ] },
+			"ubus": { "lte-modem": [ "sms_send", "sms_delete", "set_mode", "set_vowifi", "at" ] },
 			"uci": [ "lte-modem" ]
 		}
 	}
