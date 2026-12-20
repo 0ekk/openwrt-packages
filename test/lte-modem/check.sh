@@ -25,8 +25,17 @@ vm '/etc/init.d/lte-modem start'
 st=$(lm_ubus status '{}')
 echo "$st" | jq -e '.mode == "online" and .band == "LTE BAND 3" and .access == "FDD LTE" and .channel == 1825 and
 	.signal.rsrp == -97 and .serving.plmn_description == "Test" and .interface.name == "wwan" and .interface.up == false and
-	has("default_route")' > /dev/null || fail "status: $st"
-ok "status: mode, signal, operator, band, interface"
+	has("default_route") and .temperature == 45 and .interface.ipv6 == [] and
+	.cell == {state: "NOCONN", cell_id: "1A2D001", enb: 107216, sector: 1, pci: 187, tac: "1A2B", ul_mhz: 20, dl_mhz: 20}' > /dev/null ||
+	fail "status: $st"
+ok "status: mode, signal, operator, band, serving cell, temperature, interface"
+
+inf=$(lm_ubus info '{}')
+echo "$inf" | jq -e '.number == "+15550001234" and .iccid == "8901260000000000001" and .imsi == "001010123456789" and
+	.imei == "490154203237518" and .smsc == "+15550000000" and .manufacturer == "Quectel" and .model == "EC20F" and
+	.firmware == "EC20CEFAGR08A03M4G" and .sms_storage == {SM: {used: 1, total: 40}, ME: {used: 5, total: 255}}' > /dev/null ||
+	fail "info: $inf"
+ok "info: own number, SMS centre, ICCID, IMSI, IMEI, model, firmware, SMS storage"
 
 l=$(lm_ubus sms_list '{}')
 echo "$l" | jq -e '[.messages[] | [.id, .sender, .text, .complete]] == [["SM:0", "+8613800000000", "你好", true],

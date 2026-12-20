@@ -21,6 +21,12 @@ recv)
 at)
 	case "$2" in
 	AT+QNWINFO) echo '+QNWINFO: "FDD LTE","00101","LTE BAND 3",1825' ;;
+	'AT+QENG="servingcell"') echo '+QENG: "servingcell","NOCONN","LTE","FDD",1,1,1A2D001,187,1825,3,5,5,1A2B,-97,-11,-68,9,-' ;;
+	AT+QTEMP) echo '+QTEMP: 41,38,45' ;;
+	AT+CNUM) echo '+CNUM: ,"+15550001234",145' ;;
+	AT+QCCID) echo '+QCCID: 8901260000000000001' ;;
+	ATI) printf 'Quectel\r\nEC20F\r\nRevision: EC20CEFAGR08A03M4G\r\n\r\nOK\r\n' ;;
+	'AT+CPMS?') echo '+CPMS: "SM",1,40,"ME",5,255,"ME",5,255' ;;
 	AT+CPMS=*) echo "$2" | cut -d'"' -f2 > $S/cpms ;;
 	AT+CMGD=*)
 		mem=$(cat $S/cpms 2>/dev/null || echo SM)

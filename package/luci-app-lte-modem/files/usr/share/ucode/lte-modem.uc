@@ -110,9 +110,22 @@ function default_route() {
 }
 
 // IPv4 address of an interface; qmi.sh puts it on the dynamic DHCP interface <name>_4.
-function ipv4(name) {
-	return call('network.interface.' + name, 'status')?.['ipv4-address']?.[0]?.address ??
-		call('network.interface.' + name + '_4', 'status')?.['ipv4-address']?.[0]?.address;
+// IPv4 and global IPv6 of the netifd interfaces on device dev (qmi may split a dual-stack link into name, name_4, name_6)
+function addresses(all, dev) {
+	let r = { ipv4: null, ipv6: [], ipv6_prefix: [] };
+	for (let j in all) {
+		if (!j.up || j.l3_device != dev)
+			continue;
+		if (!r.ipv4)
+			r.ipv4 = j['ipv4-address']?.[0]?.address;
+		for (let a in j['ipv6-address'] ?? [])
+			if (match(a.address, /^[23]/))
+				push(r.ipv6, a.address);
+		for (let p in j['ipv6-prefix'] ?? [])
+			if (match(p.address, /^[23]/))
+				push(r.ipv6_prefix, p.address + '/' + p.mask);
+	}
+	return r;
 }
 
 // uqmi prints its errors as JSON strings too ("Unknown error").
@@ -176,14 +189,31 @@ function ims_send(number, text, parts) {
 
 function status() {
 	const c = conf();
-	let q, nw;
+	let q, nw, eng, temp;
 	locked(() => {
 		q = qmi(c, [ '--get-device-operating-mode', '--get-signal-info', '--get-serving-system' ]);
 		nw = at_tool(c, [ 'at', 'AT+QNWINFO' ]).out;
+		eng = at_tool(c, [ 'at', 'AT+QENG="servingcell"' ]).out;
+		temp = at_tool(c, [ 'at', 'AT+QTEMP' ]).out;
 	});
 	// +QNWINFO: "FDD LTE","00101","LTE BAND 3",1825
 	const m = match(nw, /\+QNWINFO: "([^"]*)","([^"]*)","([^"]*)",(\d+)/);
-	const i = call('network.interface.' + c.iface, 'status');
+	// +QENG: "servingcell",<state>,"LTE",<FDD|TDD>,<MCC>,<MNC>,<cell ID>,<PCI>,<EARFCN>,<band>,<UL bw>,<DL bw>,<TAC>,...
+	// (Quectel LTE Standard AT manual); other radio access technologies give the state only here
+	const e = match(eng, /\+QENG: *"servingcell","([^"]*)"(,"LTE","[^"]*",[0-9]+,[0-9]+,([0-9A-F]+),([0-9]+),[0-9]+,[0-9]+,([0-5]),([0-5]),([0-9A-F]+))?/);
+	const mhz = [ 1.4, 3, 5, 10, 15, 20 ];
+	let cell = e ? { state: e[1] } : null;
+	if (e?.[2])
+		cell = { ...cell, cell_id: e[3], enb: hex(e[3]) >> 8, sector: hex(e[3]) & 255, pci: +e[4], tac: e[7],
+			ul_mhz: mhz[+e[5]], dl_mhz: mhz[+e[6]] };
+	// +QTEMP: <PMIC>,<XO>,<PA> in °C
+	const t = match(temp, /\+QTEMP: *(-?[0-9]+),(-?[0-9]+),(-?[0-9]+)/);
+	const all = call('network.interface', 'dump')?.interface ?? [];
+	const i = filter(all, x => x.interface == c.iface)[0];
+	const dev = i?.up ? i.l3_device : null;
+	const a = dev ? addresses(all, dev) : null;
+	const st = dev ? call('network.device', 'status', { name: dev })?.statistics : null;
+	const n = cursor().get_all('network', c.iface) ?? {};
 
 	return {
 		mode: mode(q[0]) ? q[0] : null,
@@ -192,7 +222,11 @@ function status() {
 		access: m?.[1],
 		band: m?.[3],
 		channel: m ? +m[4] : null,
-		interface: { name: c.iface, up: i?.up ?? false, ipv4: ipv4(c.iface) },
+		cell,
+		temperature: t ? max(+t[1], +t[2], +t[3]) : null,
+		// rx/tx: counters of the device since it appeared, not of this connection
+		interface: { name: c.iface, up: !!dev, ipv4: a?.ipv4, ipv6: a?.ipv6 ?? [], uptime: dev ? i.uptime : null,
+			rx_bytes: st?.rx_bytes, tx_bytes: st?.tx_bytes, apn: n.apn, pdptype: n.pdptype },
 		default_route: default_route(),
 		vowifi: vowifi(),
 	};
@@ -483,18 +517,44 @@ function sim_aka(rand, autn) {
 }
 
 // IMSI with MCC and MNC; the MNC length is in EF_AD (6FAD) byte 4.
+// a phone number as the modem gives it: hex UCS-2 when its character set is UCS2
+function plain(s) {
+	return match(s ?? '', /^(00[0-9A-F]{2})+$/) ? replace(s, /00([0-9A-F]{2})/g, (m, h) => chr(hex(h))) : s;
+}
+
+function identity(c) {
+	const imsi = match(at_tool(c, [ 'at', 'AT+CIMI' ]).out, /([0-9]{6,15})/)?.[1];
+	const ad = at_val(c, 'AT+CRSM=176,28589,0,0,4', /\+CRSM: *144,0,"[0-9A-F]{6}([0-9A-F]{2})"/);
+	const n = ad && (hex(ad) & 15) == 3 ? 3 : 2;
+	const imei = match(at_tool(c, [ 'at', 'AT+CGSN' ]).out, /([0-9]{15})/)?.[1];
+	const smsc = plain(at_val(c, 'AT+CSCA?', /\+CSCA: *"([0-9A-F+]+)"/));
+	return imsi ? { imsi, mcc: substr(imsi, 0, 3), mnc: substr(imsi, 3, n), imei, smsc } : { error: 'no IMSI' };
+}
+
 function sim_identity() {
 	const c = conf();
+	return locked(() => identity(c));
+}
+
+// What does not change while a page is open: SIM identity, own number (EF_MSISDN, often empty), ICCID, modem
+// model and firmware, SMS storage in use per storage
+function info() {
+	const c = conf();
 	return locked(() => {
-		const imsi = match(at_tool(c, [ 'at', 'AT+CIMI' ]).out, /([0-9]{6,15})/)?.[1];
-		const ad = at_val(c, 'AT+CRSM=176,28589,0,0,4', /\+CRSM: *144,0,"[0-9A-F]{6}([0-9A-F]{2})"/);
-		const n = ad && (hex(ad) & 15) == 3 ? 3 : 2;
-		const imei = match(at_tool(c, [ 'at', 'AT+CGSN' ]).out, /([0-9]{15})/)?.[1];
-		// the SMS centre; hex UCS-2 when the modem's character set is UCS2
-		let smsc = match(at_tool(c, [ 'at', 'AT+CSCA?' ]).out, /\+CSCA: *"([0-9A-F+]+)"/)?.[1];
-		if (match(smsc ?? '', /^(00[0-9A-F]{2})+$/))
-			smsc = replace(smsc, /00([0-9A-F]{2})/g, (m, h) => chr(hex(h)));
-		return imsi ? { imsi, mcc: substr(imsi, 0, 3), mnc: substr(imsi, 3, n), imei, smsc } : { error: 'no IMSI' };
+		const ati = filter(map(split(at_tool(c, [ 'at', 'ATI' ]).out, '\n'), l => trim(l)), l => length(l) && l != 'OK' && l != 'ATI');
+		let storage = {};
+		for (let s in match(at_tool(c, [ 'at', 'AT+CPMS?' ]).out, /"([A-Z]{2})",([0-9]+),([0-9]+)/g) ?? [])
+			if (!storage[s[1]])
+				storage[s[1]] = { used: +s[2], total: +s[3] };
+		return {
+			...identity(c),
+			number: plain(match(at_tool(c, [ 'at', 'AT+CNUM' ]).out, /\+CNUM: *("[^"]*")?,"([^"]+)"/)?.[2]),
+			iccid: at_val(c, 'AT+QCCID', /\+QCCID: *([0-9A-Fa-f]+)/),
+			manufacturer: ati[0],
+			model: ati[1],
+			firmware: match(join('\n', ati), /Revision: *([^\n]+)/)?.[1],
+			sms_storage: storage,
+		};
 	});
 }
 
@@ -512,23 +572,15 @@ function public_ip() {
 		if (dev) {
 			const v4 = trim(run([ 'curl', '-4', '-s', '-m', '5', '--interface', dev, c.ip_url ], true).out);
 			u.ipv4 = match(v4, /^[0-9]{1,3}(\.[0-9]{1,3}){3}$/) ? v4 : null;
-			for (let j in all) {
-				if (!j.up || j.l3_device != dev)
-					continue;
-				if (!u.address)
-					u.address = j['ipv4-address']?.[0]?.address;
-				for (let a in j['ipv6-address'] ?? [])
-					if (match(a.address, /^[23]/))
-						push(u.ipv6, a.address);
-				for (let p in j['ipv6-prefix'] ?? [])
-					if (match(p.address, /^[23]/))
-						push(u.ipv6_prefix, p.address + '/' + p.mask);
-			}
+			const a = addresses(all, dev);
+			u.address = a.ipv4;
+			u.ipv6 = a.ipv6;
+			u.ipv6_prefix = a.ipv6_prefix;
 		}
 		push(r.uplinks, u);
 	}
 	return r;
 }
 
-export { conf, default_route, status, vowifi, set_vowifi, sms_list, sms_delete, sms_pdus, sms_send, set_mode, at, public_ip,
+export { conf, default_route, status, info, vowifi, set_vowifi, sms_list, sms_delete, sms_pdus, sms_send, set_mode, at, public_ip,
 	sim_aka, sim_identity };

@@ -6,6 +6,7 @@ import * as lm from 'lte-modem';
 return {
 	'lte-modem': {
 		status: { call: () => lm.status() },
+		info: { call: () => lm.info() },
 		sms_list: { call: () => lm.sms_list() },
 		sms_send: { args: { number: '', text: '' }, call: req => lm.sms_send(req.args.number, req.args.text) },
 		sms_delete: { args: { id: '' }, call: req => lm.sms_delete(req.args.id) },

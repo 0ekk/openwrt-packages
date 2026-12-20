@@ -2,7 +2,7 @@
 	"luci-app-lte-modem": {
 		"description": "Grant access to the LTE modem pages",
 		"read": {
-			"ubus": { "lte-modem": [ "status", "sms_list" ] },
+			"ubus": { "lte-modem": [ "status", "info", "sms_list" ] },
 			"uci": [ "lte-modem" ]
 		},
 		"write": {
