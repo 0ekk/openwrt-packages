@@ -4,7 +4,10 @@
     "read": {
       "uci": ["iptv-channels"],
       "ubus": { "file": ["read"] },
-      "file": { "/var/run/iptv-channels/status.json": ["read"] }
+      "file": {
+        "/var/run/iptv-channels/status.json": ["read"],
+        "/tmp/run/iptv-channels/status.json": ["read"]
+      }
     },
     "write": {
       "uci": ["iptv-channels"],
