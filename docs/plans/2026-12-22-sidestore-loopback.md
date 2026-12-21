@@ -24,4 +24,9 @@
   `apk del` then removed the init link and the table. The configuration file stayed, as conffiles do.
 - The first lab run changed the setting with `uci commit` and `reload_config`, and the table did not appear. `reload_config` only reports configurations listed in its previous checksum file, so it ignored the newly installed `sidestore_loopback`. `ubus call uci commit`, a direct `config.change` event and `/etc/init.d/sidestore-loopback reload` each created the table. The test now changes settings through rpcd's `uci` object, as LuCI does.
 - Static checks: `sh -n` on the init script and the lab check; `jq` on both JSON files; the view parsed as a LuCI function body. ShellCheck is not installed on the build host and was not run.
-- Not checked yet: the 25.12.6 SDK build (the feed workflow builds it), the LuCI page in a browser, and a real iPhone running SideStore.
+- The feed workflow built and published the package for 25.12.5 and 25.12.6.
+- Verified on a production 25.12.5 router (fw4 with other nftables tables and a proxy's rules present):
+  - installed from the feed and enabled through rpcd's `uci` object, which created the table;
+  - a Linux host on the LAN connected to 10.7.0.1 and reached its own listener with 10.7.0.1 as the peer, and the rule counter went up;
+  - the LuCI page showed the saved settings in Chromium.
+- Not checked: a real iPhone running SideStore.
