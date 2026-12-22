@@ -29,4 +29,17 @@
   - installed from the feed and enabled through rpcd's `uci` object, which created the table;
   - a Linux host on the LAN connected to 10.7.0.1 and reached its own listener with 10.7.0.1 as the peer, and the rule counter went up;
   - the LuCI page showed the saved settings in Chromium.
-- Not checked: a real iPhone running SideStore.
+- Checked with a real iPhone on 2026-12-22, see the next entry.
+
+### 2026-12-22 — use from an iPhone, also over Tailscale
+
+- Rationale: SideStore on the iPhone should also refresh apps away from home, through the router's Tailscale node. This is router and app configuration only, with no package change.
+- SideStore: turn off Use Local VPN in Settings → Connection Configuration and set the remote endpoint's Device IP to 10.7.0.1. With Use Local VPN on, SideStore (source of 0.7.0, minimuxer's `resolveCandidateTunnels`) ignores tunnels that have an IPv6 address. Tailscale's tunnel has one, so SideStore reported `DeviceEndpointNotInitialized`. According to the same source, a manual Device IP is ignored too in that mode (not tried).
+- Router, for Tailscale:
+  - add `tailscale0` to the package's interface list;
+  - advertise 10.7.0.1/32 as a subnet route together with the existing routes, and approve it in the admin console;
+  - add a firewall rule that accepts forwarding from the tailscale zone to itself for source 10.7.0.1 only. Rejected setting the whole zone to forward ACCEPT, which would let every tailnet peer reach the others through the router.
+- Limit: per upstream's README, stock iOS runs `remotepairingd` only while the phone is on Wi-Fi. Away from home the phone needs any Wi-Fi or a hotspot in addition to Tailscale.
+- Verified: three Linux tailnet nodes reached their own listeners through 10.7.0.1. Without the firewall rule the same test timed out. An iPhone on a hotspot with Tailscale then refreshed an app in SideStore. A capture on the router's tailscale0 showed 501 packets from the phone to 10.7.0.1 and 501 reflected packets back, with completed handshakes on port 49152.
+- Performance on the same router: a LAN host moved 300 MB through the reflection in 0.41 s. The package has no running process.
+- Not checked: SideStore on the home Wi-Fi without Tailscale, and a firewall reload with the new rule (`fw4 check` passes, and `fw4 print` contains the rule).
