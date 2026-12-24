@@ -109,3 +109,31 @@ inside a LuCI page. OpenWrt has no mitmproxy package. Checked on 2026-12-24:
 - Verified: in the lab, Chromium 161 ended on the real site with r1, and on the certificate page after "Continue to site" with
   the fix. The lab check tries `https://mitm.it` three times with a client that rejects the certificate.
 - Not checked: Chrome on the tablet itself.
+
+### 2026-12-24: the end of a bypass closes its connections (luci-app-mitmproxy 1.0.0-r3)
+
+- Rationale: with the certificate installed on the Android tablet, HTTPS was recorded, but not `www.google.com`: it was on the
+  bypass list. Clear would have emptied the list, but Chrome keeps its connections open and would have gone on using a direct one.
+- Decision: Clear, and a start after a stop, also close the open connections that pass through because of the bypass. Decrypted
+  connections, and those outside the domain scope, stay open. The addon finds them by client address and host name in mitmproxy's
+  list of connections, so there is no second list to keep.
+- Impact: an app with a pinned certificate has to reconnect after Clear. Its first two attempts fail again, then it is bypassed
+  again. The guide now says that a bypass counts for the whole device, not for one app.
+- Verified: a new lab check holds a direct and a decrypted connection open during Clear. It failed with r2 and passes with r3,
+  as do the other checks on a fresh 25.12.5 guest with flow offloading. Stop and start was tried by hand in the lab. On the
+  production router with r2, the user was told to use Shut down and Start capture, and then saw `www.google.com` in the records.
+- Not checked: r3 on the production router; an iPhone; WireGuard over a mobile network.
+
+### 2026-12-24: devices with a public IPv6 address (luci-app-mitmproxy 1.0.0-r3)
+
+- Rationale: a Windows PC, added as a second device on the production router, got `ERR_CONNECTION_RESET` for every site it
+  opened over IPv6, mitm.it among them.
+- Cause: mitmproxy's option `block_global` is on by default and drops clients with a public address, against open proxies. LAN
+  devices have public addresses for IPv6. The first tablet only used IPv4, and the lab's client has a private address.
+- Decision: the init script turns `block_global` off. fw4 already keeps the proxy port closed: only redirected connections are
+  accepted on it, and only the chosen devices are redirected.
+- Impact: with the firewall turned off, nothing but the redirect rules limits who can reach the proxy port.
+- Verified: a new lab check requests a page from a public IPv6 address. It failed with r2 and passes with r3. The check that
+  mitmweb is closed on the WAN now covers the proxy port and IPv6 too, and expects a refused connection. All 14 checks passed on
+  a fresh 25.12.5 guest with flow offloading.
+- Not checked: the PC itself with r3.

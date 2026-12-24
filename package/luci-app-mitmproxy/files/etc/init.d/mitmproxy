@@ -19,11 +19,13 @@ start_service() {
 	chmod 700 /etc/mitmproxy
 
 	procd_open_instance
+	# block_global refuses clients with a public address, which most devices have for IPv6. The firewall closes
+	# the proxy port to the WAN.
 	# The addon handles these signals once it runs. Before that they would end the process.
 	procd_set_param command /bin/sh -c 'trap "" HUP USR1; exec "$@"' sh \
 		/usr/bin/mitmweb --no-web-open-browser --mode "transparent@$proxy_port" \
 		--web-host "" --web-port "$web_port" --set confdir=/etc/mitmproxy \
-		--set termlog_verbosity=error --set stream_large_bodies=5m \
+		--set termlog_verbosity=error --set stream_large_bodies=5m --set block_global=false \
 		-s $ADDON
 	[ -e $CA ] && procd_append_param command --set ssl_verify_upstream_trusted_ca=$CA
 	procd_set_param respawn

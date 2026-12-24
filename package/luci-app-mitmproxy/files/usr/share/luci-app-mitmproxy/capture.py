@@ -257,9 +257,18 @@ class Capture:
 
     def clear(self):
         ctx.master.commands.call("view.clear")
+        self.end_bypass()
+        self.wake.set()
+
+    def end_bypass(self):
+        """Try every host again. Open direct connections are closed: a browser would go on using them."""
+        for handler in list(ctx.master.addons.get("proxyserver").connections.values()):
+            client = handler.client
+            direct = (client.peername[0], client.sni) in self.bypassed and not client.tls_established
+            if direct and client in handler.transports:
+                handler.close_connection(client)
         self.failed.clear()
         self.bypassed.clear()
-        self.wake.set()
 
     # The capture
 
@@ -309,8 +318,7 @@ class Capture:
     async def start(self, until: int):
         s = self.settings
         if not self.active:
-            self.failed.clear()
-            self.bypassed.clear()
+            self.end_bypass()
         ctx.options.update(mode=s.modes(True))
         # Every rule names the devices: "ether saddr" never matches on interfaces without MAC
         # addresses, so a rule for "all others" would miss the traffic from a PPPoE WAN.

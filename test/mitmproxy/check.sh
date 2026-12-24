@@ -65,8 +65,16 @@ get site.lab http://site.lab/plain | jq -e '.path == "/plain"' >/dev/null || fai
 get site.lab https://site.lab/tls --cacert "$M/mitm.pem" -v > "$M/tls" 2>&1 || true
 grep -q '"path": "/tls"' "$M/tls" || { cat "$M/tls" >&2; fail "HTTPS through mitmproxy"; }
 ip netns exec fcl-lan curl -s -m 20 --cacert "$M/mitm.pem" 'https://[2001:db8:b::1]/six' | jq -e '.path == "/six"' >/dev/null || fail "HTTPS over IPv6"
+# Devices on a real network have public IPv6 addresses, unlike the lab's client.
+vm 'ip addr add 2000:1::1/64 dev br-lan'
+ip -n fcl-lan addr add 2000:1::2/64 dev fcl-tap0 nodad
+sleep 3
+ip netns exec fcl-lan curl -s -m 20 --interface 2000:1::2 --cacert "$M/mitm.pem" 'https://[2001:db8:b::1]/public' |
+	jq -e '.path == "/public"' >/dev/null || fail "HTTPS from a public IPv6 address"
+ip -n fcl-lan addr del 2000:1::2/64 dev fcl-tap0
+vm 'ip addr del 2000:1::1/64 dev br-lan'
 sleep 1
-[ "$(flows '[.[].request.path] | sort | join(" ")')" = "/plain /six /tls" ] || fail "recorded: $(flows '[.[].request.path] | join(" ")')"
+[ "$(flows '[.[].request.path] | sort | join(" ")')" = "/plain /public /six /tls" ] || fail "recorded: $(flows '[.[].request.path] | join(" ")')"
 [ "$(status .left)" -gt 3500 ] || fail "no time limit"
 ok "HTTP and HTTPS of the chosen device are recorded, over IPv4 and IPv6"
 
@@ -131,8 +139,12 @@ code=$(vm "uclient-fetch -q -O /dev/null http://127.0.0.1:18081/ 2>&1; echo \$?"
 [ "$code" != 0 ] || fail "mitmweb answers without the token"
 vm "uclient-fetch -q --no-check-certificate -O - --header='Authorization: Bearer $(status .token)' https://127.0.0.1:18082/state" |
 	grep -q '"version"' || fail "mitmweb over HTTPS"
-ip netns exec fcl-wan curl -s -m 5 -o /dev/null "http://$wan:18081/" && fail "mitmweb is open on the WAN"
-ok "mitmweb needs the token, has HTTPS and is closed on the WAN"
+for u in "$wan:18080" "$wan:18081" '[2001:db8:a::10]:18080' '[2001:db8:a::10]:18081'; do
+	rc=0
+	ip netns exec fcl-wan curl -s -m 5 -o /dev/null "http://$u/" || rc=$?
+	[ $rc = 7 ] || fail "$u is not refused on the WAN: curl exit status $rc"
+done
+ok "mitmweb needs the token and has HTTPS; it and the proxy port are closed on the WAN"
 
 # A client with a pinned certificate only trusts the real one.
 for i in 1 2 3; do
@@ -149,8 +161,20 @@ for i in 1 2 3; do
 done
 sleep 3
 [ "$(status '[.bypassed[].host] | index("mitm.it")')" = null ] || fail "mitm.it is on the bypass list"
+# A browser keeps its connections open, so clear has to cut the direct ones, and only these.
+hold() { # <name>
+	ip netns exec fcl-lan openssl s_client -connect 203.0.113.1:443 -servername "$1" -ign_eof </dev/null >"$M/held-$1" 2>&1 &
+}
+hold pinned.lab
+direct=$!
+hold site.lab
+decrypted=$!
+sleep 2
+grep -q 'issuer=.*Lab CA' "$M/held-pinned.lab" && grep -q 'issuer=.*mitmproxy' "$M/held-site.lab" || fail "open connections"
 mitm clear >/dev/null
 until_status 10 '.flows == 0 and .bypassed == []'
+kill -0 $direct 2>/dev/null && fail "clear leaves a direct connection open"
+kill $decrypted || fail "clear cuts a decrypted connection"
 [ "$(issuer pinned.lab)" = mitmproxy ] || fail "clear does not end the bypass"
 ok "a host that rejects the certificate twice is bypassed until the records are cleared"
 

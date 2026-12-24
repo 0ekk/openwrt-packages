@@ -27,7 +27,9 @@ down ends mitmproxy and frees its memory.
 
 - **Apps that pin their certificate**, and most Android apps, which ignore certificates that the user installed. After two
   rejected connections to a host the device gets a direct connection to it, so that the app keeps working. The Capture
-  page lists these hosts.
+  page lists these hosts. This counts for the whole device: when one app rejects the certificate for a host, the browser's
+  traffic to it is not recorded either. Clear tries all hosts again. To record such a host anyway, turn off *Bypass hosts
+  that reject the certificate* in the settings; the other app then cannot reach it during the capture.
 - **Other ports.** TCP ports 80 and 443 are captured (setting). UDP port 443 is rejected, so apps use TCP instead of QUIC.
 - **Bodies over 5 MB.** They pass through and only their headers are recorded.
 - **Traffic to the router itself**, such as LuCI and DNS.
