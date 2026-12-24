@@ -1,0 +1,16 @@
+
+config mitmproxy 'main'
+	list port '80'
+	list port '443'
+	option auto_stop '60'
+	option save 'flows'
+	option auto_bypass '1'
+	option max_flows '2000'
+	option max_memory '100'
+	option proxy_port '18080'
+	option web_port '18081'
+	option web_tls_port '18082'
+
+config wireguard 'wireguard'
+	option enabled '0'
+	option port '51830'

@@ -1,0 +1,51 @@
+#!/bin/sh /etc/rc.common
+# mitmweb with the LuCI addon. It only runs after "Start capture" in LuCI, or
+# `ubus call luci.mitmproxy start`, and never starts at boot: there is no START.
+
+USE_PROCD=1
+
+RUN=/var/run/mitmproxy
+ADDON=/usr/share/luci-app-mitmproxy/capture.py
+CA=/etc/ssl/certs/ca-certificates.crt
+
+start_service() {
+	local proxy_port web_port
+	[ -e $RUN/state.json ] || return 0
+	config_load mitmproxy
+	config_get proxy_port main proxy_port 18080
+	config_get web_port main web_port 18081
+
+	mkdir -p /etc/mitmproxy
+	chmod 700 /etc/mitmproxy
+
+	procd_open_instance
+	# The addon handles these signals once it runs. Before that they would end the process.
+	procd_set_param command /bin/sh -c 'trap "" HUP USR1; exec "$@"' sh \
+		/usr/bin/mitmweb --no-web-open-browser --mode "transparent@$proxy_port" \
+		--web-host "" --web-port "$web_port" --set confdir=/etc/mitmproxy \
+		--set termlog_verbosity=error --set stream_large_bodies=5m \
+		-s $ADDON
+	[ -e $CA ] && procd_append_param command --set ssl_verify_upstream_trusted_ca=$CA
+	procd_set_param respawn
+	procd_set_param stdout 1
+	procd_set_param stderr 1
+	# Time to save the records.
+	procd_set_param term_timeout 30
+	procd_close_instance
+}
+
+stop_service() {
+	rm -f $RUN/state.json
+	nft delete table inet mitmproxy 2>/dev/null
+	nft 'flush set inet fw4 mitmproxy_tcp; flush set inet fw4 mitmproxy_udp' 2>/dev/null
+	return 0
+}
+
+# Ports of the web interface change at the next start, everything else at once.
+reload_service() {
+	procd_send_signal mitmproxy '*' HUP
+}
+
+service_triggers() {
+	procd_add_reload_trigger mitmproxy
+}

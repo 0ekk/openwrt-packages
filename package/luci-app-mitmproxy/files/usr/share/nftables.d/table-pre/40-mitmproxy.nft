@@ -1,0 +1,10 @@
+# Ports of a running mitmproxy capture, renewed by /usr/share/luci-app-mitmproxy/capture.py:
+# the proxy (tcp) and WireGuard (udp).
+set mitmproxy_tcp {
+	type inet_service
+	flags timeout
+}
+set mitmproxy_udp {
+	type inet_service
+	flags timeout
+}

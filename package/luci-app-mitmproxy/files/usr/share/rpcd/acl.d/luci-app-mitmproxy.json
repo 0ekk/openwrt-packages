@@ -1,0 +1,42 @@
+{
+	"luci-app-mitmproxy": {
+		"description": "Grant access to mitmproxy: captured traffic, settings and saved captures",
+		"read": {
+			"ubus": {
+				"luci-rpc": [
+					"getHostHints"
+				]
+			},
+			"uci": [
+				"mitmproxy"
+			]
+		},
+		"write": {
+			"ubus": {
+				"luci.mitmproxy": [
+					"status",
+					"start",
+					"stop",
+					"clear",
+					"shutdown",
+					"files",
+					"remove"
+				]
+			},
+			"uci": [
+				"mitmproxy"
+			],
+			"cgi-io": [
+				"download"
+			],
+			"file": {
+				"/etc/mitmproxy/mitmproxy-ca-cert.pem": [
+					"read"
+				],
+				"/tmp/mitmproxy-captures/*": [
+					"read"
+				]
+			}
+		}
+	}
+}

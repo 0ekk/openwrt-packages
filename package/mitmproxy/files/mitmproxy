@@ -1,0 +1,10 @@
+#!/usr/bin/python3
+# mitmproxy, mitmdump and mitmweb: the name this file is called by decides.
+import os
+import sys
+
+sys.path.insert(0, "/usr/lib/mitmproxy")
+
+from mitmproxy.tools import main  # noqa: E402
+
+sys.exit(getattr(main, os.path.basename(sys.argv[0]))())

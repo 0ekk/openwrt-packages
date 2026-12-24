@@ -1,0 +1,2 @@
+ct status dnat tcp dport @mitmproxy_tcp counter accept
+udp dport @mitmproxy_udp counter accept

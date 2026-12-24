@@ -1,0 +1,84 @@
+// ubus object luci.mitmproxy for the LuCI pages. The capture itself is in /usr/share/luci-app-mitmproxy/capture.py.
+'use strict';
+
+import { lsdir, mkdir, readfile, rename, stat, unlink, writefile } from 'fs';
+import { connect } from 'ubus';
+import { cursor } from 'uci';
+
+const RUN = '/var/run/mitmproxy';
+const SAVED = '/tmp/mitmproxy-captures';
+const HUP = 1, USR1 = 10;
+
+function running_pid() {
+	const service = connect()?.call('service', 'list', { name: 'mitmproxy' })?.mitmproxy;
+	for (let name, instance in service?.instances)
+		if (instance.running)
+			return instance.pid;
+	return null;
+}
+
+function send(signal) {
+	connect()?.call('service', 'signal', { name: 'mitmproxy', signal });
+}
+
+function set_state(state) {
+	mkdir(RUN, 0700);
+	writefile(RUN + '/state.json.rpcd', sprintf('%J', state));
+	rename(RUN + '/state.json.rpcd', RUN + '/state.json');
+}
+
+function start() {
+	const uci = cursor();
+	const main = uci.get_all('mitmproxy', 'main') ?? {};
+	if (!length(main.device) && uci.get('mitmproxy', 'wireguard', 'enabled') != '1')
+		return { error: 'Choose a device or turn on WireGuard in the settings first.' };
+	const minutes = int(main.auto_stop ?? 60);
+	set_state({ capture: true, until: minutes > 0 ? time() + minutes * 60 : 0 });
+	if (running_pid())
+		send(HUP);
+	else
+		system([ '/etc/init.d/mitmproxy', 'start' ]);
+	return {};
+}
+
+function stop() {
+	set_state({ capture: false });
+	send(HUP);
+	return {};
+}
+
+// The file of an earlier process does not count: this one is still starting.
+function status() {
+	const pid = running_pid();
+	const text = pid ? readfile(RUN + '/status.json') : null;
+	const s = text ? json(text) : {};
+	return { running: !!pid, ...(s.pid == pid ? s : {}) };
+}
+
+function files() {
+	const list = [];
+	for (let name in lsdir(SAVED) ?? []) {
+		const s = stat(SAVED + '/' + name);
+		if (s?.type == 'file')
+			push(list, { name, size: s.size, mtime: s.mtime });
+	}
+	return { files: sort(list, (a, b) => b.mtime - a.mtime) };
+}
+
+function remove(name) {
+	if (!match(name, /^capture-[0-9-]+\.(flows|har)$/))
+		return { error: 'Not a saved capture.' };
+	return unlink(SAVED + '/' + name) ? {} : { error: 'Cannot delete ' + name };
+}
+
+return {
+	'luci.mitmproxy': {
+		status: { call: () => status() },
+		start: { call: () => start() },
+		stop: { call: () => stop() },
+		clear: { call: () => { send(USR1); return {}; } },
+		shutdown: { call: () => { system([ '/etc/init.d/mitmproxy', 'stop' ]); return {}; } },
+		files: { call: () => files() },
+		remove: { args: { name: '' }, call: req => remove(req.args.name) },
+	}
+};
