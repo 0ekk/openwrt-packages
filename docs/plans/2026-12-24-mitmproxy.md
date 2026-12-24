@@ -31,7 +31,7 @@ inside a LuCI page. OpenWrt has no mitmproxy package. Checked on 2026-12-24:
 | HTTPS | The addon opens a second listener with uhttpd's certificate (converted when it is DER, as OpenWrt's own is) | A page loaded over HTTPS cannot show an HTTP frame |
 | Access | A new random token for every process, handed out by rpcd in the write scope of the ACL. fw4 closes the ports on the WAN | mitmweb can run commands on the router, so read-only LuCI users get nothing |
 | Memory | At most 2000 records and 100 MB of contents, oldest dropped first; bodies over 5 MB are streamed; `oom_score_adj` 1000 | mitmproxy 12.3.2 keeps everything, and a router has other services to keep running |
-| Automatic bypass | Two rejected handshakes in a row for a client and host, then `ignore_connection` until Clear or the next start | Apps with pinned certificates keep working. One failure is not enough: clients also drop connections for other reasons |
+| Automatic bypass | Two rejected handshakes in a row for a client and host, then `ignore_connection` until Clear or the next start. Never for `mitm.it` | Apps with pinned certificates keep working. One failure is not enough: clients also drop connections for other reasons |
 | Rules | UCI sections turned into mitmproxy options with 0x1f as the separator; each is parsed first, a broken one is skipped and reported | mitmweb cannot save its options. Any printable separator could occur in a value |
 | Upstream trust | The router's CA bundle | Includes roots that the user added |
 | WireGuard | mitmproxy's own mode, only during a capture. The port is an element of a set in fw4's table; until fw4 has read the package's nftables.d files, the addon inserts the same lines | No fw4 reload for a capture. IPv6 is added to the client configuration, otherwise it goes around the tunnel |
@@ -96,3 +96,16 @@ inside a LuCI page. OpenWrt has no mitmproxy package. Checked on 2026-12-24:
   as OpenClash does. All 14 passed on a fresh 25.12.5 guest with flow offloading on. The proxy port stayed closed on the WAN
   during a capture.
 - Not checked: a capture on the production router itself, with the real OpenClash.
+
+### 2026-12-24: mitm.it is never bypassed (luci-app-mitmproxy 1.0.0-r2)
+
+- Rationale: on the first capture of an Android tablet, Chrome showed the real mitm.it, which says that the traffic does not
+  go through mitmproxy, although the router redirected all web connections of the tablet.
+- Cause: Chrome opens `http://mitm.it` over HTTPS first. The certificate is not installed yet, so two handshakes fail, and the
+  automatic bypass then connects the device to the real site.
+- Decision: the bypass skips `mitm.it`. Chrome then warns that the site does not support a secure connection, and "Continue to
+  site" opens mitmproxy's certificate page. The guide and the Certificate page mention the warning.
+- Impact: none for other hosts.
+- Verified: in the lab, Chromium 161 ended on the real site with r1, and on the certificate page after "Continue to site" with
+  the fix. The lab check tries `https://mitm.it` three times with a client that rejects the certificate.
+- Not checked: Chrome on the tablet itself.

@@ -5,7 +5,7 @@ rm -rf "$M"
 mkdir -p "$M"
 openssl req -x509 -newkey rsa:2048 -nodes -days 30 -subj '/CN=Lab CA' -keyout "$M/ca.key" -out "$M/ca.crt" 2>/dev/null
 openssl req -newkey rsa:2048 -nodes -subj '/CN=site.lab' -keyout "$M/site.key" -out "$M/site.csr" 2>/dev/null
-echo 'subjectAltName=DNS:site.lab,DNS:www.site.lab,DNS:other.lab,DNS:pinned.lab,IP:203.0.113.1,IP:2001:db8:b::1' > "$M/ext"
+echo 'subjectAltName=DNS:site.lab,DNS:www.site.lab,DNS:other.lab,DNS:pinned.lab,DNS:mitm.it,IP:203.0.113.1,IP:2001:db8:b::1' > "$M/ext"
 openssl x509 -req -in "$M/site.csr" -CA "$M/ca.crt" -CAkey "$M/ca.key" -days 30 -extfile "$M/ext" -out "$M/site.crt" 2>/dev/null
 pkill -f test/mitmproxy/server.py || true
 ip netns exec fcl-wan python3 -I "$TOP/test/mitmproxy/server.py" "$M/site.crt" "$M/site.key" 203.0.113.1 2001:db8:b::1 >/dev/null 2>&1 &
@@ -143,6 +143,12 @@ echo "$pinned" | jq -e '.path == "/pin"' >/dev/null || fail "a pinned host is no
 [ "$i" = 3 ] || fail "bypassed at attempt $i"
 until_status 10 '[.bypassed[].host] == ["pinned.lab"]'
 [ "$(issuer site.lab)" = mitmproxy ] || fail "another host is bypassed too"
+# Chrome tries https://mitm.it before the certificate is installed: a bypass would lead to the real site.
+for i in 1 2 3; do
+	get mitm.it https://mitm.it/ --cacert "$M/ca.crt" >/dev/null && fail "mitm.it is bypassed at attempt $i"
+done
+sleep 3
+[ "$(status '[.bypassed[].host] | index("mitm.it")')" = null ] || fail "mitm.it is on the bypass list"
 mitm clear >/dev/null
 until_status 10 '.flows == 0 and .bypassed == []'
 [ "$(issuer pinned.lab)" = mitmproxy ] || fail "clear does not end the bypass"

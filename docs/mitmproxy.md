@@ -15,8 +15,9 @@ apk add luci-app-mitmproxy
 
 1. Settings: choose the device, then Save & Apply.
 2. Capture: press Start capture.
-3. On the device, open <http://mitm.it> and install the certificate. On an iPhone or iPad also turn it on under Settings →
-   General → About → Certificate Trust Settings.
+3. On the device, open <http://mitm.it> and install the certificate. If Chrome warns that the site does not support a secure
+   connection, choose "Continue to site". On an iPhone or iPad also turn the certificate on under Settings → General →
+   About → Certificate Trust Settings.
 4. Press Clear, then use the app. Restart it if nothing appears: connections from before the start are not captured.
 
 A capture stops after 60 minutes (setting) and never starts at boot. After Stop capture the records stay readable; Shut

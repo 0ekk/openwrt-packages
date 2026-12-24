@@ -37,7 +37,7 @@ return view.extend({
 				E('p', [ _('HTTPS can only be read on devices that trust the certificate of this mitmproxy. It is made at the first capture and is different on every router. Remove it from the device when you no longer need it.') ]),
 				E('ol', { 'style': 'list-style:decimal;margin-left:1.5em' }, [
 					E('li', [ _('Add the device in Settings and start a capture.') ]),
-					E('li', [ _('Open http://mitm.it on the device and install the certificate for its system.') ]),
+					E('li', [ _('Open http://mitm.it on the device and install the certificate for its system. If Chrome warns that the site does not support a secure connection, choose "Continue to site".') ]),
 					E('li', [ _('iPhone and iPad: also turn it on under Settings → General → About → Certificate Trust Settings.') ]),
 					E('li', [ _('Press Clear on the Capture page, so that hosts which rejected the certificate before are tried again.') ])
 				]),

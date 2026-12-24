@@ -239,6 +239,10 @@ class Capture:
         key = (data.context.client.peername[0], data.conn.sni)
         if not self.settings or not self.settings.auto_bypass or not key[1]:
             return
+        # Chrome tries HTTPS first, before the certificate is installed. A bypass would lead to the real mitm.it,
+        # which says that the traffic does not go through mitmproxy.
+        if key[1] == "mitm.it":
+            return
         if data.conn.error == "connection closed early":
             return
         self.failed[key] += 1
