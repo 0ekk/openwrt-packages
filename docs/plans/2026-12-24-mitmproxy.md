@@ -122,7 +122,8 @@ inside a LuCI page. OpenWrt has no mitmproxy package. Checked on 2026-12-24:
 - Verified: a new lab check holds a direct and a decrypted connection open during Clear. It failed with r2 and passes with r3,
   as do the other checks on a fresh 25.12.5 guest with flow offloading. Stop and start was tried by hand in the lab. On the
   production router with r2, the user was told to use Shut down and Start capture, and then saw `www.google.com` in the records.
-- Not checked: r3 on the production router; an iPhone; WireGuard over a mobile network.
+- Production check: r3 upgraded from the feed; settings, CA and firewall rules stayed the same. Clear was not tried there.
+- Not checked: an iPhone; WireGuard over a mobile network.
 
 ### 2026-12-24: devices with a public IPv6 address (luci-app-mitmproxy 1.0.0-r3)
 
@@ -136,4 +137,5 @@ inside a LuCI page. OpenWrt has no mitmproxy package. Checked on 2026-12-24:
 - Verified: a new lab check requests a page from a public IPv6 address. It failed with r2 and passes with r3. The check that
   mitmweb is closed on the WAN now covers the proxy port and IPv6 too, and expects a refused connection. All 14 checks passed on
   a fresh 25.12.5 guest with flow offloading.
-- Not checked: the PC itself with r3.
+- Production check: with r3 the PC opens `https://mitm.it` (reported by the user), and the log shows a TLS client with a public
+  IPv6 address. That one connection ended with an `OpenSSL.SSL.Error` inside mitmproxy; the process ran on until it was shut down.
